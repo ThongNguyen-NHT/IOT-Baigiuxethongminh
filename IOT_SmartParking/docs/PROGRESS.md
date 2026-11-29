@@ -135,4 +135,5 @@ Cập nhật gần nhất: 2026-11-29
 ## Bị chặn
 
 - API startup sạch trong phiên agent: `dotnet run --no-build ... --urls http://127.0.0.1:5149` log `The instance of SQL Server you attempted to connect to requires encryption but this machine does not support it.`; thử override `ConnectionStrings__SmartParkingConnection` và thử tham số connection string `Encrypt=False`, lượt sau log `Failed to generate SSPI context`; logger Windows EventLog báo `Access is denied`. Cổng mặc định 5137 không có listener theo lần kiểm tra; file exe bị PID 32436 khóa nhưng không dừng vì không xác nhận tiến trình đang chiếm cổng 5137. Giữ các test SQL thật đạt 73/73 làm kiểm chứng DB thay thế.
+- Git restore output build thất bại cho `backend/bin/Debug/net8.0/SmartParking.Api.dll` và `.exe` với `unable to unlink old ... Invalid argument` do tiến trình đang giữ khóa; hai artifact generated này còn modified, không được stage. Các source/docs đã commit.
 - Không chạy Wokwi và không gửi scenario ra broker MQTT public trong lượt cuối; cần kiểm tra thủ công theo `docs/wokwi-test.md` và checklist.

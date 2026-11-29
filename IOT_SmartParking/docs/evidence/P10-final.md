@@ -10,4 +10,5 @@ Thực thi 2026-11-29:
 - Vừa chạy lại mỗi SQL script hai lần liên tiếp (4 lượt tổng), exit 0; mỗi DB có 40 ô, 15 bảng và 4 tài khoản seed.
 - API startup bằng cấu hình máy bình thường không hoàn tất trong sandbox: SQL báo `The instance of SQL Server you attempted to connect to requires encryption but this machine does not support it.` Thử override connection string qua environment; tiếp tục thử `Encrypt=False`; khi chạy không elevated nhận `Failed to generate SSPI context`, sau đó logger EventLog báo `Access is denied`. Không đánh dấu startup sạch.
 - Không chạy Simulator scenarios qua MQTT broker public ở lượt cuối để tránh ghi trạng thái vào broker/thiết bị dùng chung. Không chạy Wokwi.
+- Hai output API `backend/bin/Debug/net8.0/SmartParking.Api.dll` và `.exe` còn modified do PID 32436 giữ khóa; thử `git restore` trả `unable to unlink old ... Invalid argument`. Không stage artifact generated.
 - Danh sách nội dung và các thao tác thủ công còn lại ở `docs/BAO-CAO-CUOI.md`.
