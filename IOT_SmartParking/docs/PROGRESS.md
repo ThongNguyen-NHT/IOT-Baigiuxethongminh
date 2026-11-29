@@ -8,7 +8,7 @@ Cập nhật gần nhất: 2026-11-29
 - [x] P1 — Sửa lỗi đang tồn tại
 - [x] P2 — Tài khoản và đăng nhập thật
 - [x] P3 — Ứng dụng khách
-- [ ] P4 — Máy quét cổng
+- [x] P4 — Máy quét cổng
 - [ ] P5 — Phần cứng ảo
 - [ ] P7 — Cảm biến ranh giới hàng E
 - [ ] P6 — Nhân viên và quản trị
@@ -76,4 +76,12 @@ Cập nhật gần nhất: 2026-11-29
 - `dotnet build`: 0 warning/error. `dotnet test`: 51 passed, 0 failed, 4 SQL integration skipped (có lượt SQL thật ở P1).
 - Evidence: `docs/evidence/P3-customer.md`.
 
-### P4 — Đang thực hiện
+### P4 — Hoàn tất
+
+- Thêm `dashboard/gate.html`: tab cổng vào/ra, đăng nhập Staff/Admin ở vận hành; DemoMode cho phép kiosk mô phỏng không đăng nhập; chọn đơn khi có token, nhập EntryCode/biển số/mã đơn, gọi API scan thật/demo, hiển thị lý do, thao tác xác nhận xe qua cổng sau scan hợp lệ, đếm 60 giây, quay đầu, trạng thái barie và 10 lượt gần nhất trong phiên.
+- Cổng ra cho phép xác nhận đã thu phí quá giờ khi Staff/Admin đăng nhập. Không tự gọi `pass` khi scan thất bại; thao tác xe qua cổng chỉ bật khi scan vào trả thành công.
+- JavaScript `gate.html` qua `node --check`; build 0 warning/error; test 51 pass, 0 fail, 4 SQL skipped.
+- Giới hạn: danh sách scan chỉ lưu trong phiên trình duyệt; không có camera/BarcodeDetector và không thử nghiệm UI end-to-end. Wokwi không chạy.
+- Evidence: `docs/evidence/P4-gate.md`.
+
+### P5 — Đang thực hiện
