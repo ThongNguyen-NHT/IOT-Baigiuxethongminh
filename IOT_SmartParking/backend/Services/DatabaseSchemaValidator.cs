@@ -4,6 +4,7 @@ using System.Data;
 using System.Linq;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Logging;
 using SmartParking.Api.Data;
 
@@ -11,22 +12,6 @@ namespace SmartParking.Api.Services;
 
 public static class DatabaseSchemaValidator
 {
-    private static readonly Dictionary<string, string[]> RequiredSchema = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["ThietBi"] = new[] { "MaThietBi", "Loai", "HangO", "TrangThai", "LaThietBiAo", "LanCapNhat" },
-        ["ViTriDoXe"] = new[] { "MaViTri", "Hang", "Cot", "LaViTriAo", "TrangThai", "KhoangCachCM" },
-        ["TaiKhoan"] = new[] { "MaTaiKhoan", "TenDangNhap", "MatKhauHash", "VaiTro", "TrangThai" },
-        ["DonDatCho"] = new[] { "MaDon", "MaTaiKhoan", "TrangThai", "TongTien" },
-        ["DonDatChoViTri"] = new[] { "MaDon", "MaViTri", "BienSo" },
-        ["DuongDanDen"] = new[] { "MaViTri", "DanhSachLed" },
-        ["NhatKyHeThong"] = new[] { "MaNhatKy", "MucDo", "ThongDiep" },
-        ["NhatKyQuetMa"] = new[] { "MaNhatKy", "EntryCode", "KetQua" },
-        ["MaVaoCong"] = new[] { "EntryCode", "MaDon" },
-        ["ThanhToan"] = new[] { "MaThanhToan", "MaDon" },
-        ["MaTienMat"] = new[] { "CashCode", "MaDon" },
-        ["LichSuCamBien"] = new[] { "MaLichSu", "MaViTri" }
-    };
-
     public static void ValidateSqlServer(SmartParkingDbContext db, ILogger logger)
     {
         try
@@ -37,30 +22,47 @@ public static class DatabaseSchemaValidator
                 conn.Open();
             }
 
+            var existingTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'dbo'";
+                cmd.CommandText = "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS";
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
-                    string table = reader.GetString(0);
-                    string column = reader.GetString(1);
-                    existingColumns.Add($"{table}.{column}");
+                    string schema = reader.GetString(0);
+                    string table = reader.GetString(1);
+                    string column = reader.GetString(2);
+                    existingTables.Add($"{schema}.{table}");
+                    existingColumns.Add($"{schema}.{table}.{column}");
                 }
             }
 
             var missing = new List<string>();
-            foreach (var kvp in RequiredSchema)
+            foreach (var entity in db.Model.GetEntityTypes())
             {
-                string table = kvp.Key;
-                foreach (var col in kvp.Value)
+                string? table = entity.GetTableName();
+                if (table == null)
+                    continue;
+
+                string schema = entity.GetSchema() ?? "dbo";
+                string tableKey = $"{schema}.{table}";
+                if (!existingTables.Contains(tableKey))
                 {
-                    string fullKey = $"{table}.{col}";
-                    if (!existingColumns.Contains(fullKey))
-                    {
-                        missing.Add(fullKey);
-                    }
+                    missing.Add($"{tableKey} (bảng)");
+                    continue;
+                }
+
+                var storeObject = StoreObjectIdentifier.Table(table, schema);
+                foreach (var property in entity.GetProperties())
+                {
+                    string? column = property.GetColumnName(storeObject);
+                    if (column == null)
+                        continue;
+
+                    string columnKey = $"{schema}.{table}.{column}";
+                    if (!existingColumns.Contains(columnKey))
+                        missing.Add($"{tableKey}.{column}");
                 }
             }
 
@@ -68,14 +70,14 @@ public static class DatabaseSchemaValidator
             {
                 logger.LogCritical("================================================================================");
                 logger.LogCritical("CRITICAL DATABASE SCHEMA MISMATCH DETECTED!");
-                logger.LogCritical("Missing tables/columns in SQL Server: {MissingDetails}", string.Join(", ", missing));
+                logger.LogCritical("EF model tables/columns missing in SQL Server: {MissingDetails}", string.Join(", ", missing.Distinct(StringComparer.OrdinalIgnoreCase)));
                 logger.LogCritical("To fix this, please run the idempotent database setup script:");
                 logger.LogCritical("  sqlcmd -S .\\SQLEXPRESS -d QL_BAIGIUXE_IOT -i QL_BAIGIUXE_IOT.sql");
                 logger.LogCritical("================================================================================");
             }
             else
             {
-                logger.LogInformation("Database schema validation succeeded. All required tables and columns are present.");
+                logger.LogInformation("Database schema validation succeeded. All EF-mapped tables and columns are present.");
             }
         }
         catch (Exception ex)

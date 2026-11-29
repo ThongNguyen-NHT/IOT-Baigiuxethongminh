@@ -68,7 +68,7 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
             .Build();
 
         await _client.PublishAsync(message);
-        _logger.LogInformation("MQTT Published -> {Topic}: {Payload}", topic, payload);
+        _logger.LogDebug("MQTT Published -> {Topic}: {Payload}", topic, payload);
     }
 
 
@@ -682,6 +682,7 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
                 return;
             }
 
+            decimal previousDistance = slot.KhoangCachCm ?? -1m;
             slot.KhoangCachCm = (decimal)distanceCm;
             slot.TrangThai = newStatus;
             slot.LanCapNhat = now;
@@ -738,13 +739,17 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
             await db.SaveChangesAsync();
 
             var notifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
-            if (notifier != null)
+            bool statusChanged = oldStatus != newStatus;
+            bool distanceChanged = previousDistance < 0m || Math.Abs(previousDistance - (decimal)distanceCm) >= 1m;
+            if (notifier != null && (statusChanged || distanceChanged))
             {
                 await notifier.NotifySlotChangedAsync(slot.MaViTri, newStatus, (decimal)distanceCm);
-                await notifier.NotifySlotsReloadAsync();
+                if (statusChanged)
+                    await notifier.NotifySlotsReloadAsync();
             }
 
-            await PublishSummaryAsync(db);
+            if (statusChanged)
+                await PublishSummaryAsync(db);
         }
         catch (DbUpdateException dbEx)
         {

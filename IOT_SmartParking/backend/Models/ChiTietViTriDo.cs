@@ -16,7 +16,7 @@ public partial class ChiTietViTriDo
 
     public long MaPhien { get; set; }
 
-    [StringLength(3)]
+    [StringLength(4)]
     [Unicode(false)]
     public string MaViTri { get; set; } = null!;
 

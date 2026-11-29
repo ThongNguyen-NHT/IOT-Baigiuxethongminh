@@ -1,10 +1,12 @@
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using SmartParking.Api.Configuration;
+using SmartParking.Api.Controllers;
 using SmartParking.Api.Data;
 using SmartParking.Api.Models;
 using SmartParking.Api.Services;
@@ -27,6 +29,20 @@ public sealed class SqlServerFactAttribute : FactAttribute
 [Collection("SQL Server integration")]
 public class OverheadSensorTests
 {
+    [SqlServerFact]
+    public async Task DevicesController_GetDevices_ReturnsAllSixBoardsFromSqlServer()
+    {
+        string connectionString = Environment.GetEnvironmentVariable("SMARTPARKING_SQLSERVER_TEST")!;
+        var dbOptions = new DbContextOptionsBuilder<SmartParkingDbContext>().UseSqlServer(connectionString).Options;
+        await using var db = new SmartParkingDbContext(dbOptions);
+
+        var result = await new DevicesController(db).GetDevices();
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var devices = Assert.IsAssignableFrom<System.Collections.IEnumerable>(ok.Value).Cast<object>().ToList();
+
+        Assert.Equal(6, devices.Count);
+    }
+
     public static TheoryData<double, bool, string, string?> OverheadDistances => new()
     {
         { 250, true, "FREE", null },

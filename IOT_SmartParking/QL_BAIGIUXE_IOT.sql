@@ -559,6 +559,69 @@ END;
 GO
 
 
+-- Cac bang phien gui xe va phuong tien duoc EF/API su dung (tuong thich schema cu).
+IF OBJECT_ID('dbo.PhuongTien', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.PhuongTien
+    (
+        MaPhuongTien INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_PhuongTien PRIMARY KEY,
+        BienSo VARCHAR(20) NOT NULL,
+        TenChuXe NVARCHAR(100) NOT NULL,
+        SoDienThoai VARCHAR(15) NULL,
+        NgayTao DATETIME2(0) NOT NULL CONSTRAINT DF_PhuongTien_NgayTao DEFAULT SYSDATETIME()
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.PhuongTien') AND name = 'UQ_PhuongTien_BienSo')
+    CREATE UNIQUE INDEX UQ_PhuongTien_BienSo ON dbo.PhuongTien(BienSo);
+GO
+
+IF OBJECT_ID('dbo.PhienGuiXe', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.PhienGuiXe
+    (
+        MaPhien BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_PhienGuiXe PRIMARY KEY,
+        MaPhuongTien INT NOT NULL,
+        MaPhienESP32 VARCHAR(80) NULL,
+        MaNhanXe VARCHAR(6) NOT NULL,
+        ThoiGianVao DATETIME2(0) NOT NULL CONSTRAINT DF_PhienGuiXe_ThoiGianVao DEFAULT SYSDATETIME(),
+        ThoiGianRa DATETIME2(0) NULL,
+        TrangThai VARCHAR(12) NOT NULL CONSTRAINT DF_PhienGuiXe_TrangThai DEFAULT 'PARKING',
+        DonGiaMoiPhut DECIMAL(18,0) NOT NULL CONSTRAINT DF_PhienGuiXe_DonGiaMoiPhut DEFAULT 2000,
+        SoPhutTinhPhi INT NULL,
+        TongTien DECIMAL(18,0) NULL,
+        GhiChu NVARCHAR(500) NULL,
+        CONSTRAINT FK_PhienGuiXe_PhuongTien FOREIGN KEY (MaPhuongTien) REFERENCES dbo.PhuongTien(MaPhuongTien)
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.PhienGuiXe') AND name = 'IX_PhienGuiXe_ThoiGianVao')
+    CREATE INDEX IX_PhienGuiXe_ThoiGianVao ON dbo.PhienGuiXe(ThoiGianVao DESC);
+GO
+
+IF OBJECT_ID('dbo.ChiTietViTriDo', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ChiTietViTriDo
+    (
+        MaChiTiet BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_ChiTietViTriDo PRIMARY KEY,
+        MaPhien BIGINT NOT NULL,
+        MaViTri VARCHAR(4) NOT NULL,
+        ThoiGianBatDau DATETIME2(0) NOT NULL CONSTRAINT DF_ChiTietViTriDo_ThoiGianBatDau DEFAULT SYSDATETIME(),
+        ThoiGianGiaiPhong DATETIME2(0) NULL,
+        CONSTRAINT FK_ChiTietViTriDo_Phien FOREIGN KEY (MaPhien) REFERENCES dbo.PhienGuiXe(MaPhien) ON DELETE CASCADE,
+        CONSTRAINT FK_ChiTietViTriDo_ViTri FOREIGN KEY (MaViTri) REFERENCES dbo.ViTriDoXe(MaViTri) ON DELETE CASCADE
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.ChiTietViTriDo') AND name = 'IX_ChiTietViTriDo_MaPhien')
+    CREATE INDEX IX_ChiTietViTriDo_MaPhien ON dbo.ChiTietViTriDo(MaPhien);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.ChiTietViTriDo') AND name = 'UQ_ChiTietViTriDo_Phien_ViTri')
+    CREATE UNIQUE INDEX UQ_ChiTietViTriDo_Phien_ViTri ON dbo.ChiTietViTriDo(MaPhien, MaViTri);
+GO
+
 -- Seed 6 thiet bi ESP32 (1 gate, 5 hang o)
 IF NOT EXISTS (SELECT 1 FROM dbo.ThietBi WHERE MaThietBi = 'esp32_gate')
 BEGIN
@@ -580,7 +643,7 @@ SELECT TenDangNhap, VaiTro, LEFT(MatKhauHash,12) FROM TaiKhoan;  -- 3 tài kho�
 SELECT COUNT(*) FROM DuongDanDen;                       -- mong đợi 40 ô có đường đi
 
 
-SELECT COUNT(*) AS SoBang FROM sys.tables;   -- mong đợi 12 (nếu agent tính cả bảng cũ thì có thể nhiều hơn, so với danh sách agent liệt kê)
+SELECT COUNT(*) AS SoBang FROM sys.tables;   -- mong đợi 15 bang (bao gom 3 bang phien gui xe/phuong tien)
 
 SELECT i.name, COUNT(*) AS SoLan
 FROM sys.indexes i

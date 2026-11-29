@@ -2,6 +2,7 @@ using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Data.SqlClient;
 using Microsoft.IdentityModel.Tokens;
 using SmartParking.Api.Configuration;
 using SmartParking.Api.Data;
@@ -131,15 +132,28 @@ app.Use(async (context, next) =>
         {
             context.Response.StatusCode = StatusCodes.Status500InternalServerError;
             context.Response.ContentType = "application/json; charset=utf-8";
+            var sqlException = GetSqlException(ex);
+            bool schemaError = sqlException?.Number is 207 or 208;
+            bool constraintError = sqlException?.Number == 547;
+            int statusCode = schemaError ? StatusCodes.Status503ServiceUnavailable
+                : constraintError ? StatusCodes.Status409Conflict
+                : StatusCodes.Status500InternalServerError;
             var errorResponse = new
             {
                 success = false,
-                statusCode = 500,
-                error = "Internal Server Error",
-                message = ex.Message,
+                statusCode,
+                code = schemaError ? "DATABASE_SCHEMA_MISMATCH"
+                    : constraintError ? "DATABASE_CONSTRAINT_CONFLICT" : "INTERNAL_ERROR",
+                message = schemaError
+                    ? "Cơ sở dữ liệu chưa đúng phiên bản với ứng dụng. Hãy chạy lại QL_BAIGIUXE_IOT.sql rồi tải lại trang."
+                    : constraintError
+                        ? "Dữ liệu không phù hợp với quy tắc hiện tại. Hãy đồng bộ lại và thử lại."
+                        : "Hệ thống gặp lỗi khi xử lý yêu cầu. Vui lòng thử lại hoặc báo nhân viên quản trị.",
                 path = context.Request.Path.Value,
-                timestamp = DateTime.UtcNow
+                timestamp = DateTime.UtcNow,
+                traceId = context.TraceIdentifier
             };
+            context.Response.StatusCode = statusCode;
             await context.Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(errorResponse));
         }
     }
@@ -192,3 +206,14 @@ app.MapHub<ParkingHub>("/hub/parking").AllowAnonymous();
 app.MapControllers();
 
 app.Run();
+
+static SqlException? GetSqlException(Exception exception)
+{
+    for (Exception? current = exception; current != null; current = current.InnerException)
+    {
+        if (current is SqlException sqlException)
+            return sqlException;
+    }
+
+    return null;
+}

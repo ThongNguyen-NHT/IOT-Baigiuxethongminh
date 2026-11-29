@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -96,6 +97,7 @@ public class Program
         {
             Console.Write("\nSim> ");
             string? input = Console.ReadLine();
+            if (input == null) break;
             if (string.IsNullOrWhiteSpace(input)) continue;
 
             string cmd = input.Trim();
@@ -124,13 +126,14 @@ public class Program
         Console.WriteLine("  5. status <deviceId> <ONLINE|OFFLINE> : Gửi trạng thái LWT (ví dụ: status esp32_lot1 OFFLINE)");
         Console.WriteLine("  6. resync                             : Gửi yêu cầu resync đồng bộ dữ liệu");
         Console.WriteLine("  7. snapshot                           : Gửi snapshot cảm biến toàn bộ các ô hàng E");
-        Console.WriteLine("  8. scenario <1|2|3|4>                 : Chạy kịch bản tự động:");
+        Console.WriteLine("  8. scenario <1|2|3|4|5>               : Chạy kịch bản tự động:");
         Console.WriteLine("       - scenario 1: Xe vào bình thường (Pass cổng -> Checkpoint -> Vào ô)");
         Console.WriteLine(SensorModeOverhead
             ? "       - scenario 2: Hai ô kề cùng OCCUPIED (cảnh báo nghi ngờ đỗ lấn; không ghi OVERLAP)"
             : "       - scenario 2: Xe đỗ lấn vạch (OVERLAP giữa E1 và E2)");
         Console.WriteLine("       - scenario 3: Mất điện (LWT OFFLINE) rồi online lại (ONLINE + Resync)");
         Console.WriteLine("       - scenario 4: Bãi đông xe (Gate HOLD) và tự mở lại khi xe vào ô");
+        Console.WriteLine("       - scenario 5: Ma trận cự ly E1 (30, 60, 75, 150, 200, -1, NaN)");
         Console.WriteLine("  9. clear-retained                     : Xóa sạch toàn bộ tin nhắn retained dưới prefix");
         Console.WriteLine("  Chế độ mặc định: Overhead (250cm); đặt SMARTPARKING_SENSOR_MODE=Horizontal để kiểm thử ngưỡng cũ.");
         Console.WriteLine("  help                                  : Xem lại trợ giúp");
@@ -159,7 +162,11 @@ public class Program
                         return;
                     }
                     string slotId = parts[1].ToUpperInvariant();
-                    if (!double.TryParse(parts[2], out double dist)) dist = 30.0;
+                    if (!double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double dist))
+                    {
+                        Console.WriteLine("Cự ly phải là số (ví dụ 100, -1 hoặc NaN); không gửi dữ liệu thay thế.");
+                        return;
+                    }
                     await PublishStateAsync(slotId, dist);
                     break;
 
@@ -217,11 +224,17 @@ public class Program
     public static async Task PublishStateAsync(string slotId, double distanceCm)
     {
         string topic = $"{_prefix}/slot/{slotId}/state";
-        string payload = JsonSerializer.Serialize(new
-        {
-            spot = slotId,
-            distanceCm = Math.Round(distanceCm, 1)
-        });
+        string payload = double.IsFinite(distanceCm)
+            ? JsonSerializer.Serialize(new
+            {
+                spot = slotId,
+                distanceCm = Math.Round(distanceCm, 1)
+            })
+            : JsonSerializer.Serialize(new
+            {
+                spot = slotId,
+                distanceCm = double.IsNaN(distanceCm) ? "NaN" : distanceCm > 0 ? "Infinity" : "-Infinity"
+            });
         await PublishAsync(topic, payload, retain: true);
         Console.WriteLine($"[SIM -> MQTT] Gửi trạng thái ô: {topic} => {payload}");
     }
@@ -350,8 +363,22 @@ public class Program
                 Console.WriteLine("[KỊCH BẢN 4 HOÀN TẤT]: Backend phát hiện số xe tìm chỗ giảm, tự động phát lệnh UNHOLD/OPEN cho cổng vào!");
                 break;
 
+            case "5":
+            case "sensor-matrix":
+                Console.WriteLine("\n--- [KỊCH BẢN 5]: MA TRẬN CỰ LY CẢM BIẾN E1 ---");
+                double[] distances = { 30, 60, 75, 150, 200, -1, double.NaN };
+                foreach (double distance in distances)
+                {
+                    string label = double.IsNaN(distance) ? "NaN" : distance.ToString("F1", CultureInfo.InvariantCulture);
+                    Console.WriteLine($"Gửi E1 distanceCm={label}...");
+                    await PublishStateAsync("E1", distance);
+                    await Task.Delay(300);
+                }
+                Console.WriteLine("[KỊCH BẢN 5 HOÀN TẤT]: kiểm tra API/DB và cảnh báo cho từng mẫu.");
+                break;
+
             default:
-                Console.WriteLine($"Kịch bản '{scenario}' không tồn tại. Chọn 1, 2, 3 hoặc 4.");
+                Console.WriteLine($"Kịch bản '{scenario}' không tồn tại. Chọn 1, 2, 3, 4 hoặc 5.");
                 break;
         }
     }

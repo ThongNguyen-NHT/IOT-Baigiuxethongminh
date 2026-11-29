@@ -5,7 +5,7 @@ Cập nhật gần nhất: 2026-11-29
 ## Trạng thái các giai đoạn
 
 - [x] P0 — Nền tảng và đo trạng thái hiện tại
-- [ ] P1 — Sửa lỗi đang tồn tại
+- [x] P1 — Sửa lỗi đang tồn tại
 - [ ] P2 — Tài khoản và đăng nhập thật
 - [ ] P3 — Ứng dụng khách
 - [ ] P4 — Máy quét cổng
@@ -40,8 +40,25 @@ Cập nhật gần nhất: 2026-11-29
 
 ## Bị chặn
 
-- Chưa có.
+- Chưa có. Các lệnh cần SQL/HiveMQ đã chạy thành công sau khi dùng quyền được duyệt do sandbox không hỗ trợ TLS/mạng ngoài.
 
 ## Việc người dùng cần làm tay
 
 - Chạy mô phỏng Wokwi trên VS Code/trình duyệt và kéo thanh trượt cảm biến; agent không thể điều khiển hoặc xác nhận Wokwi đã chạy.
+
+### P1 — Hoàn tất
+
+- API thực tế khởi động tại cổng 5137; đăng nhập admin và `GET /api/devices` trả 6 board, `GET /api/slots` trả 40 ô.
+- Tìm ra validator cũ dùng tên bảng/cột sai; thay bằng so sánh toàn bộ ánh xạ EF. Bổ sung các bảng `PhuongTien`, `PhienGuiXe`, `ChiTietViTriDo` còn được API dùng vào cả hai script SQL. Đồng bộ độ dài khóa `MaViTri` với `ViTriDoXe`.
+- API mới xác nhận schema chính: `Database schema validation succeeded. All EF-mapped tables and columns are present.`
+- `QL_BAIGIUXE_IOT.sql` và `QL_BAIGIUXE_IOT_TEST.sql` đã chạy lại thành công sau sửa; mỗi DB có 15 bảng, 40 ô và 6 thiết bị.
+- Test SQL thật: Passed 55, Failed 0, Skipped 0 (9 s) khi `SMARTPARKING_SQLSERVER_TEST` trỏ tới `QL_BAIGIUXE_IOT_TEST`.
+- Simulator thêm scenario 5; chạy thật với HiveMQ gửi E1: 30, 60, 75, 150, 200, -1, NaN. MQTT phản hồi trạng thái/summary; API trả 40 ô. DB giữ trạng thái hợp lệ; kiểm tra `InvalidStatusCount=0`.
+- API nhận telemetry retained cũ `distanceCm=201.7` từ broker khi khởi động; DB vì vậy có thể bị thiết bị đang hoạt động cập nhật ngay sau scenario. Hạn chế tác động dashboard/summary đã được áp dụng; kịch bản broker công cộng không cô lập được DB cuối cùng theo từng mẫu.
+- `dotnet build backend/SmartParking.Api.csproj -p:UseAppHost=false -p:OutputPath=bin\\verify\\ -v minimal`: thành công, 0 warning, 0 error (3.01 s).
+- `dotnet test test/SmartParking.Tests/SmartParking.Tests.csproj -p:UseAppHost=false -p:OutputPath=bin\\verify\\ -v minimal`: 51 passed, 0 failed, 4 skipped (SQL integration cần biến kết nối). Lượt test SQL thật ở trên: 55 passed, 0 failed, 0 skipped.
+- Giảm log MQTT publish xuống Debug; chỉ phát bản tin cập nhật ô khi khoảng cách đổi ít nhất 1 cm hoặc trạng thái đổi; chỉ tải lại sơ đồ và phát summary khi trạng thái đổi. Giữ cập nhật khoảng cách trong DB mỗi bản tin.
+- Đồng hồ `GET /api/system/time` trả `serverNowUtc` hậu tố Z và các trang index/admin/customer/staff đồng bộ mỗi 30 giây, cập nhật theo SignalR và có điều khiển reset thời gian trong demo. Trang `demo.html` đang có đồng hồ tua riêng.
+- Evidence P1: `docs/evidence/P1-fixes.md`.
+
+### P2 — Chưa bắt đầu
