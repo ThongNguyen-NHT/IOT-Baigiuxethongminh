@@ -11,10 +11,10 @@ Cập nhật gần nhất: 2026-11-29
 - [x] P4 — Máy quét cổng
 - [x] P5 — Phần cứng ảo
 - [x] P7 — Cảm biến ranh giới hàng E
-- [ ] P6 — Nhân viên và quản trị
-- [ ] P8 — Mô phỏng 2D
-- [ ] P9 — Tài liệu
-- [ ] P10 — Kiểm tra cuối và báo cáo
+- [x] P6 — Nhân viên và quản trị
+- [x] P8 — Mô phỏng 2D
+- [x] P9 — Tài liệu
+- [x] P10 — Kiểm tra cuối và báo cáo (có giới hạn môi trường nêu tại Bị chặn)
 
 ## Quyết định đã tự chọn
 
@@ -23,6 +23,12 @@ Cập nhật gần nhất: 2026-11-29
 - Chế độ cảm biến mặc định là `Overhead`; không ghi `OVERLAP` suy đoán vào `ViTriDoXe.TrangThai`.
 - Nếu thiếu GPIO cho đủ cảm biến ranh giới, ưu tiên phương án mô phỏng an toàn và ghi giới hạn phần cứng thay vì đổi chân hiện hữu.
 - Không tuyên bố đã chạy Wokwi; việc chạy và thao tác thanh trượt sẽ nằm trong danh sách thao tác thủ công.
+
+## Việc người dùng cần làm tay
+
+- Chạy hai cửa sổ Wokwi và kiểm tra kéo cảm biến, đặc biệt 7 cảm biến ranh giới hàng E; xem `docs/wokwi-test.md`.
+- Kiểm tra trực quan giao diện responsive và các hành trình nghiệp vụ trên trình duyệt; agent chỉ chạy build/test, không ghi nhận browser E2E.
+- Xem `docs/BAO-CAO-CUOI.md` để có lệnh chạy và checklist thao tác đầy đủ.
 
 ## Kết quả thực thi
 
@@ -100,3 +106,33 @@ Cập nhật gần nhất: 2026-11-29
 - `dotnet build` API và simulator: 0 warning, 0 error. `pio run` đủ gate,row_a..row_e: 6 succeeded. Không chạy Wokwi.
 - Quyết định: sensor boundary báo OVERLAP chính thức chỉ ở hàng E có phần cứng boundary; Overhead các hàng khác không suy luận OVERLAP từ khoảng cách.
 - Evidence: `docs/evidence/P7-sensors.md`.
+
+### P6 — Hoàn tất
+
+- Đã xác minh staff có danh sách việc ưu tiên, thu tiền mặt/CashCode, xe trong bãi/quá giờ, mở khóa mã và cảnh báo; admin có đơn/tìm kiếm/chi tiết, biểu đồ SVG và CSV, thiết bị, barie, tài khoản, bảo trì và hiệu chuẩn.
+- Evidence: `docs/evidence/P6-operations.md`. Chưa kiểm thử giao diện trên trình duyệt.
+
+### P8 — Hoàn tất
+
+- Tạo `dashboard/simulation.html` với SVG 40 ô, row E boundary, API + SignalR, giờ server, status board, thao tác demo, nhật ký CSV và links từ các trang.
+- Build API 0 warning/error; test 68 passed, 5 SQL skipped; script inline kiểm tra bằng `node --check`.
+- Chưa triển khai hoạt ảnh điều xe xuyên suốt cổng/checkpoint; UI chưa chạy browser E2E.
+- Evidence: `docs/evidence/P8-simulation.md`.
+
+### P9 — Hoàn tất
+
+- Có checklist 14 hành trình, kiểm thử simulation 2D, README/PROJECT_STRUCTURE cập nhật, báo cáo cuối và tài liệu vị trí cảm biến/giới hạn.
+- Evidence/tài liệu: `docs/KIEM-THU-THU-CONG.md`, `docs/KIEM-THU-MO-PHONG-2D.md`, `docs/BAO-CAO-CUOI.md`.
+
+### P10 — Audit cuối
+
+- Build API 0 warning/error; default tests 68 passed/5 skipped; SQL thật 73 passed/0 failed; PIO 6/6; Simulator build 0 warning/error.
+- Bốn lượt sqlcmd chạy thành công (main hai lần, test hai lần), mỗi DB 40 ô, 15 bảng, 4 tài khoản.
+- API khởi động trên 5149 bị chặn khi SQL connection cần encryption không khả dụng trong sandbox; override Encrypt=False cho lỗi SSPI, logger EventLog tiếp tục báo Access denied. Không dùng log này để kết luận API start sạch.
+- Không chạy simulator scenarios qua MQTT broker công cộng để tránh tác động hệ thống/thiết bị ngoài workspace. Không chạy Wokwi.
+- Evidence: `docs/evidence/P10-final.md`.
+
+## Bị chặn
+
+- API startup sạch trong phiên agent: `dotnet run --no-build ... --urls http://127.0.0.1:5149` log `The instance of SQL Server you attempted to connect to requires encryption but this machine does not support it.`; thử override `ConnectionStrings__SmartParkingConnection` và thử tham số connection string `Encrypt=False`, lượt sau log `Failed to generate SSPI context`; logger Windows EventLog báo `Access is denied`. Cổng mặc định 5137 không có listener theo lần kiểm tra; file exe bị PID 32436 khóa nhưng không dừng vì không xác nhận tiến trình đang chiếm cổng 5137. Giữ các test SQL thật đạt 73/73 làm kiểm chứng DB thay thế.
+- Không chạy Wokwi và không gửi scenario ra broker MQTT public trong lượt cuối; cần kiểm tra thủ công theo `docs/wokwi-test.md` và checklist.
