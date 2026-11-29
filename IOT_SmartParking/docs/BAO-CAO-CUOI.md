@@ -34,7 +34,7 @@
 | Quản lý tài khoản và đơn | `Test37_Authentication_Registration_UserManagement` và tests booking | index/customer/admin |
 | Cổng, thời gian, MQTT | tests trong suite hiện có | gate + Wokwi/Simulator |
 
-Tổng lượt SQL thật cuối: 73 passed, 0 failed, 0 skipped. Lượt mặc định: 68 passed, 5 SQL skipped.
+Lượt SQL tích hợp mới nhất sau mapping precision baseline: 74 passed, 0 failed, 0 skipped. Lượt mặc định trước đó: 68 passed, 5 SQL skipped.
 
 ## Phần mô phỏng
 
@@ -46,7 +46,7 @@ Board A–D, camera/ALPR, QR/chuyển khoản, thao tác xe cổng và các nút
 2. HC-SR04 bị nhiễu bởi bề mặt nghiêng, vật mềm, môi trường và crosstalk 15 cảm biến.
 3. Mạng MQTT public không đảm bảo riêng tư/availability và có thể có retained telemetry ngoài demo.
 4. Dashboard chưa được chạy browser E2E hoặc kiểm tra thật ở màn hình 360px.
-5. Backend startup trên sandbox chưa xác minh hoàn chỉnh với SQL Server do lỗi môi trường encryption/SSPI và logger EventLog; cần người dùng chạy trên máy dev.
+5. API verify mới đã qua schema validation, kết nối MQTT và trả HTTP 200 cho bốn endpoint chính bằng DB test. Lượt chạy trong sandbox bị giới hạn bởi SSPI/EventLog; lượt xác minh ngoài sandbox hoàn tất.
 
 ## Việc người dùng cần làm tay
 

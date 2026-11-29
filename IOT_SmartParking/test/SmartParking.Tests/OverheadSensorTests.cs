@@ -29,6 +29,20 @@ public sealed class SqlServerFactAttribute : FactAttribute
 [Collection("SQL Server integration")]
 public class OverheadSensorTests
 {
+    [Fact]
+    public void SlotBaseline_UsesDecimalPrecisionAndScaleFromSqlSchema()
+    {
+        var options = new DbContextOptionsBuilder<SmartParkingDbContext>()
+            .UseSqlServer("Server=(localdb)\\mssqllocaldb;Database=ModelOnly;Trusted_Connection=True")
+            .Options;
+        using var db = new SmartParkingDbContext(options);
+        var property = db.Model.FindEntityType(typeof(ViTriDoXe))!
+            .FindProperty(nameof(ViTriDoXe.BaselineCm))!;
+
+        Assert.Equal(8, property.GetPrecision());
+        Assert.Equal(2, property.GetScale());
+    }
+
     [Theory]
     [InlineData("E1", true, true)]
     [InlineData("E8", false, false)]

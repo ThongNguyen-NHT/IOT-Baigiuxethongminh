@@ -128,13 +128,12 @@ Cập nhật gần nhất: 2026-11-29
 
 - Build API 0 warning/error; default tests 68 passed/5 skipped; SQL thật 73 passed/0 failed; PIO 6/6; Simulator build 0 warning/error.
 - Bốn lượt sqlcmd chạy thành công (main hai lần, test hai lần), mỗi DB 40 ô, 15 bảng, 4 tài khoản.
-- API khởi động trên 5149 bị chặn khi SQL connection cần encryption không khả dụng trong sandbox; override Encrypt=False cho lỗi SSPI, logger EventLog tiếp tục báo Access denied. Không dùng log này để kết luận API start sạch.
+- API verify mới trên 5149 với DB test và MQTT prefix/client riêng: schema validation thành công, kết nối HiveMQ/subscribe đủ 7 topic; `/api/slots`, `/api/system/time`, `/api/boundaries`, `/api/demo/devices` đều HTTP 200. DB test trả 40 ô, E3=250 cm, không có boundary hiện hành. Lượt chạy trong sandbox vướng SSPI/EventLog permission, nhưng lượt ngoài sandbox hoàn tất và đã dừng.
+- Test SQL tích hợp sau mapping precision `BaselineCm`: 74 passed, 0 failed, 0 skipped.
 - Simulator scenarios 2 (Overhead nghi ngờ), 3 (OFFLINE→ONLINE/resync đúng `esp32_row_e`) và 6 (E3/B34) đã chạy qua MQTT public; log nhận retained từ board và phản hồi trạng thái/summary. Sau đó gửi E3=250 để dọn trạng thái do scenario tạo. Không chạy Wokwi.
 - Evidence: `docs/evidence/P10-final.md`.
 
 ## Bị chặn
 
-- API startup sạch trong phiên agent: `dotnet run --no-build ... --urls http://127.0.0.1:5149` log `The instance of SQL Server you attempted to connect to requires encryption but this machine does not support it.`; thử override `ConnectionStrings__SmartParkingConnection` và thử tham số connection string `Encrypt=False`, lượt sau log `Failed to generate SSPI context`; logger Windows EventLog báo `Access is denied`. Cổng mặc định 5137 không có listener theo lần kiểm tra; file exe bị PID 32436 khóa nhưng không dừng vì không xác nhận tiến trình đang chiếm cổng 5137. Giữ các test SQL thật đạt 73/73 làm kiểm chứng DB thay thế.
-- Lượt API elevated với DB test đã qua schema validation và báo listening `127.0.0.1:5149`, nhưng log `fail` khi MQTT publish vì broker ngắt client trong lúc resync. Có PID 32436 của API cùng repo đang chạy; nhiều khả năng hai tiến trình dùng cùng MQTT ClientId gây kick qua lại. Dừng lượt test và giữ API PID 32436 đang nghe 5137; vì vậy chưa thể xác nhận startup sạch không có `fail:`.
-- Git restore output build thất bại cho `backend/bin/Debug/net8.0/SmartParking.Api.dll` và `.exe` với `unable to unlink old ... Invalid argument` do tiến trình đang giữ khóa; hai artifact generated này còn modified, không được stage. Các source/docs đã commit.
 - Wokwi cần người dùng kiểm tra thủ công theo `docs/wokwi-test.md`; simulator MQTT scenario 2/3/6 đã chạy thật như ghi ở trên.
+- Dashboard chưa được chạy browser E2E hoặc kiểm tra thật ở màn hình 360px; cần tiếp tục qua trình duyệt.

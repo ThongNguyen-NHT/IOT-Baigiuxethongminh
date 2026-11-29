@@ -9,3 +9,4 @@
 - Kiểm tra: `dotnet build backend/SmartParking.Api.csproj -p:UseAppHost=false -p:OutputPath=bin\verify\ -v minimal` thành công, 0 warning/error; `dotnet test ...` 68 passed, 5 SQL skipped; script inline qua `node --check`.
 - Kiểm tra bổ sung: inline JS sau cập nhật qua `node --check`; `GET /simulation.html` và `/index.html` trên listener 5137 trả HTTP 200; link mô phỏng xuất hiện trên cả 7 trang dashboard.
 - Giới hạn: chưa kiểm thử UI thật bằng trình duyệt; Computer Use không thể xác định URL tab Edge. Hành trình đặt chỗ/scan/quét mã/checkpoint có xác thực đơn chưa được nối thành quy trình đầy đủ trong sơ đồ.
+- Audit tiếp theo: endpoint API mới xác nhận `/api/demo/devices` trả 200 ở cấu hình `DemoMode=false`; hành trình đơn thật vẫn cần thiết kế theo quyền Staff/Admin và chỉ bật các thao tác demo khi `DemoMode=true`.

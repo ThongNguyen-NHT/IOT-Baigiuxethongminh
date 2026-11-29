@@ -361,7 +361,6 @@ public class DemoController : ControllerBase
     [HttpGet("devices")]
     public async Task<IActionResult> GetDemoDevices()
     {
-        CheckDemoMode();
         var devices = await _db.ThietBis.AsNoTracking().OrderBy(d => d.MaThietBi)
             .Select(d => new { deviceId = d.MaThietBi, row = d.HangO, type = d.Loai, status = d.TrangThai, isVirtual = d.LaThietBiAo, lastSeen = d.LanCapNhat })
             .ToListAsync();

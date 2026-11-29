@@ -43,6 +43,7 @@ public partial class SmartParkingDbContext : DbContext
         {
             entity.Property(e => e.TrangThai).HasDefaultValue("FREE");
             entity.Property(e => e.KhoangCachCm).HasPrecision(8, 2);
+            entity.Property(e => e.BaselineCm).HasPrecision(8, 2);
             entity.Property(e => e.LanCapNhat).HasDefaultValueSql("sysdatetime()");
             entity.Property(e => e.RowVersion).IsRowVersion();
 
