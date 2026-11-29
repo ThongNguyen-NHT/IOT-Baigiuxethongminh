@@ -6,7 +6,7 @@ Cập nhật gần nhất: 2026-11-29
 
 - [x] P0 — Nền tảng và đo trạng thái hiện tại
 - [x] P1 — Sửa lỗi đang tồn tại
-- [ ] P2 — Tài khoản và đăng nhập thật
+- [x] P2 — Tài khoản và đăng nhập thật
 - [ ] P3 — Ứng dụng khách
 - [ ] P4 — Máy quét cổng
 - [ ] P5 — Phần cứng ảo
@@ -61,4 +61,12 @@ Cập nhật gần nhất: 2026-11-29
 - Đồng hồ `GET /api/system/time` trả `serverNowUtc` hậu tố Z và các trang index/admin/customer/staff đồng bộ mỗi 30 giây, cập nhật theo SignalR và có điều khiển reset thời gian trong demo. Trang `demo.html` đang có đồng hồ tua riêng.
 - Evidence P1: `docs/evidence/P1-fixes.md`.
 
-### P2 — Chưa bắt đầu
+### P2 — Hoàn tất
+
+- Trang `index.html` đã có đăng ký khách, đăng nhập, đăng xuất, điều hướng vai trò; nút đăng nhập nhanh được ẩn theo giá trị DemoMode từ `/api/system/time`.
+- API có endpoint đổi mật khẩu; đã thêm thao tác đổi mật khẩu từ thẻ tài khoản đang đăng nhập.
+- Admin đã có danh sách, tạo, khóa/mở khóa, đặt lại mật khẩu tài khoản; API ngăn tự khóa tài khoản hiện tại.
+- Test `Test37_Authentication_Registration_UserManagement` bao phủ đăng ký, tài khoản trùng, đăng nhập, đổi mật khẩu và tạo/quản lý tài khoản admin.
+- Xác minh P2: build 0 warning/error; test 51 passed, 0 failed, 4 SQL tests skipped (đã có lượt SQL test thật P1). Ghi nhận trong `docs/evidence/P2-accounts.md`.
+
+### P3 — Đang thực hiện

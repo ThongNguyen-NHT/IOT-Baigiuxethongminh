@@ -286,6 +286,7 @@
           <button onclick="goToActiveApp()" style="background: #16a34a; color: white; border: none; padding: 6px 12px; border-radius: 6px; font-weight: 600; font-size: 0.85rem; cursor: pointer;">
             Vào ứng dụng →
           </button>
+          <button onclick="changePasswordNow()" style="background:#dbeafe;color:#1d4ed8;border:none;padding:6px 10px;border-radius:6px;font-size:.85rem;cursor:pointer;">Đổi mật khẩu</button>
           <button onclick="logoutNow()" style="background: #e2e8f0; color: #475569; border: none; padding: 6px 10px; border-radius: 6px; font-size: 0.85rem; cursor: pointer;">
             Đăng xuất
           </button>
@@ -565,6 +566,26 @@
       localStorage.clear();
       checkCurrentSession();
       alert('Đã đăng xuất thành công.');
+    }
+
+    async function changePasswordNow() {
+      const oldPassword = prompt('Nhập mật khẩu hiện tại:');
+      if (oldPassword === null) return;
+      const newPassword = prompt('Nhập mật khẩu mới (ít nhất 6 ký tự):');
+      if (newPassword === null) return;
+      if (newPassword.length < 6) return alert('Mật khẩu mới cần ít nhất 6 ký tự.');
+      try {
+        const response = await fetch('/api/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('smartParkingToken') || ''}` },
+          body: JSON.stringify({ matKhauCu: oldPassword, matKhauMoi: newPassword })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || 'Không thể đổi mật khẩu.');
+        alert(data.message || 'Đổi mật khẩu thành công.');
+      } catch (error) {
+        alert(error.message || 'Không thể kết nối máy chủ.');
+      }
     }
 
     // === XỬ LÝ ĐĂNG KÝ TÀI KHOẢN KHÁCH THẬT ===
