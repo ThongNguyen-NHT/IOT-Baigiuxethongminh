@@ -38,7 +38,7 @@ Lượt SQL tích hợp mới nhất sau mapping precision baseline: 74 passed, 
 
 ## Phần mô phỏng
 
-Board A–D, camera/ALPR, QR/chuyển khoản, thao tác xe cổng và các nút trong hardware/simulation là mô phỏng. Broker HiveMQ là public. Hàng E firmware và mạch Wokwi được chuẩn bị nhưng agent không chạy Wokwi trong phiên này. Hành trình chuyển động liên tục qua cổng/checkpoint trong simulation 2D chưa làm.
+Board A–D, ALPR, QR/chuyển khoản và thao tác xe là mô phỏng; broker HiveMQ là public. Hàng E firmware và mạch Wokwi đã chuẩn bị nhưng Wokwi chưa chạy trong phiên này. Trang simulation 2D hiện có luồng chọn đăng ký vị trí hoặc quét EntryCode/biển số, xác nhận qua barie, qua checkpoint và đi tới ô đã đặt; giao diện này chưa được xác minh bằng browser E2E.
 
 ## Năm rủi ro còn lại
 

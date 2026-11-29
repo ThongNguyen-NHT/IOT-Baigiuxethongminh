@@ -78,6 +78,7 @@ Cập nhật gần nhất: 2026-11-29
 ### P3 — Hoàn tất
 
 - `customer.html` có đặt chỗ, chọn gói 1h/2h/4h, chọn nhiều ô và nhập biển số từng xe (tối đa 3 xe), gợi ý biển số đã dùng, QR/tiền mặt (nút mô phỏng theo DemoMode), vé/QR entry, đồng hồ, dẫn đường, hủy đơn, kẹt xe, lịch sử lọc trạng thái và chính sách lỗi/kết thúc.
+- Sửa seed tài khoản `customer02` bị dùng nhầm PBKDF2 hash của `customer01`; sau khi thanh toán được xác nhận, customer.html mở vé của đúng đơn và cuộn tới QR/EntryCode để quét ở cổng.
 - PWA đăng ký service worker, cache app shell và nội dung tĩnh cùng origin; có banner báo offline. Giao diện CSS responsive hiện có; chưa kiểm tra trực quan trên thiết bị 360px.
 - `dotnet build`: 0 warning/error. `dotnet test`: 51 passed, 0 failed, 4 SQL integration skipped (có lượt SQL thật ở P1).
 - Evidence: `docs/evidence/P3-customer.md`.
@@ -114,9 +115,9 @@ Cập nhật gần nhất: 2026-11-29
 
 ### P8 — Hoàn tất
 
-- `simulation.html` có SVG 40 ô, làn, barie/LCD, CP1/CP2, 15 cảm biến hàng E, board badges, API + SignalR, giờ server, demo, nhật ký CSV. Xe vào/rời E3 chuyển động bằng requestAnimationFrame và cập nhật API; kiểm tra Wokwi row E online trước thao tác.
+- `simulation.html` có SVG 40 ô, làn, barie/LCD, 15 cảm biến hàng E, board badges, API + SignalR, nhật ký CSV và một xe điều khiển theo trạng thái. Tại cổng, khách chọn đăng ký vị trí qua trang customer hoặc quét/chụp QR + nhập biển số cho đơn đã thanh toán; mã hợp lệ mở bước qua barie, CP1, CP2 rồi xe chạy tới ô đã đặt. API ghi nhận các bước gate/checkpoint; cảm biến thật vẫn quyết định trạng thái ô.
 - Link mô phỏng hiện có trên cả 7 trang dashboard. JS qua `node --check`; `simulation.html` và `index.html` HTTP 200 trên listener 5137.
-- Hành trình xác thực đơn, scan cổng, checkpoint và UI browser E2E vẫn chưa kiểm thử/hoàn tất.
+- Hành trình xác thực đơn, scan cổng và checkpoint đã nối với API hiện có; cú pháp JavaScript đã kiểm tra. Chưa xác minh bằng browser E2E hoặc tại màn hình 360px.
 - Evidence: `docs/evidence/P8-simulation.md`.
 
 ### P9 — Hoàn tất

@@ -675,7 +675,7 @@
           </div>
 
           <button class="btn-primary" onclick="simulateBankTransfer()">
-            ✅ Tôi đã chuyển khoản (Mô phỏng thanh toán)
+            ✅ Thanh toán xong — hiện mã mở cổng
           </button>
         </div>
 
@@ -974,7 +974,7 @@
       loadSlotsForTargetTime();
     }
 
-    function switchTab(tab) {
+    function switchTab(tab, options = {}) {
       document.getElementById('tabBtnNew').classList.toggle('active', tab === 'new');
       document.getElementById('tabBtnActive').classList.toggle('active', tab === 'active');
       document.getElementById('tabBtnHistory').classList.toggle('active', tab === 'history');
@@ -984,7 +984,7 @@
       document.getElementById('sectionHistory').style.display = tab === 'history' ? 'block' : 'none';
 
       if (tab === 'new') loadSlotsForTargetTime();
-      if (tab === 'active' || tab === 'history') loadMyBookings();
+      if (options.refresh !== false && (tab === 'active' || tab === 'history')) loadMyBookings();
     }
 
     function switchCustomer() {
@@ -996,8 +996,9 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: nextUser, password: pass })
       })
-      .then(res => res.json())
-      .then(data => {
+      .then(async res => {
+        const data = await res.json();
+        if (!res.ok || !data.accessToken) throw new Error(data.message || 'Đăng nhập thất bại. Kiểm tra lại seed tài khoản và mật khẩu.');
         localStorage.setItem('smartParkingToken', data.accessToken);
         localStorage.setItem('smartParkingUser', JSON.stringify({ username: data.username, role: data.role }));
         currentToken = data.accessToken;
@@ -1182,7 +1183,7 @@
         const res = await fetch('/api/bookings/my-bookings', {
           headers: { 'Authorization': 'Bearer ' + currentToken }
         });
-        if (!res.ok) return;
+        if (!res.ok) return null;
         const list = await res.json();
         customerBookings = list;
 
@@ -1204,8 +1205,10 @@
           document.getElementById('timerCard').style.display = 'none';
           document.getElementById('emptyActiveTicket').style.display = 'block';
         }
+        return list;
       } catch (err) {
         console.error(err);
+        return null;
       }
     }
 
@@ -1361,6 +1364,26 @@
       document.getElementById('payContentCash').style.display = method === 'cash' ? 'block' : 'none';
     }
 
+    async function showPaidTicket(paymentResult) {
+      const paidOrder = paymentResult?.booking;
+      const bookings = await loadMyBookings();
+      const refreshedOrder = bookings?.find(order => Number(order.maDon) === Number(paidOrder?.maDon));
+      const ticketOrder = (paidOrder?.entryCodes?.length ? paidOrder : refreshedOrder) || paidOrder;
+
+      switchTab('active', { refresh: false });
+      if (ticketOrder) displayActiveOrder(ticketOrder);
+
+      if (!ticketOrder?.entryCodes?.length || !ticketOrder.entryCodes[0]?.maEntryCode) {
+        showToast('Đã thanh toán nhưng chưa nhận được mã cổng. Hãy bấm Đồng bộ lại hoặc liên hệ nhân viên.');
+        return;
+      }
+
+      showToast('Thanh toán thành công! Đây là QR/EntryCode để mở cổng.');
+      requestAnimationFrame(() => {
+        document.getElementById('qrcodeCanvas').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
+
     // Mô phỏng chuyển khoản thành công
     async function simulateBankTransfer() {
       if (!currentActiveOrder) return;
@@ -1373,8 +1396,7 @@
           const err = await res.json();
           throw new Error(err.message || 'Lỗi thanh toán demo');
         }
-        showToast('Thanh toán thành công! Vé đỗ xe đã sẵn sàng.');
-        await loadMyBookings();
+        await showPaidTicket(await res.json());
       } catch (e) {
         showToast('Lỗi: ' + e.message);
       }
@@ -1408,8 +1430,7 @@
           throw new Error(err.message || 'Quy đổi CashCode thất bại');
         }
 
-        showToast('Kích hoạt vé đỗ xe bằng tiền mặt thành công!');
-        await loadMyBookings();
+        await showPaidTicket(await res.json());
       } catch (e) {
         showToast('Lỗi: ' + e.message);
       }
@@ -1545,6 +1566,10 @@
       const el = document.getElementById('qrcodeCanvas');
       el.innerHTML = '';
       if (!text || text === '---') return;
+      if (typeof QRCode === 'undefined') {
+        el.textContent = 'Không tải được bộ tạo QR. Dùng mã EntryCode hiển thị phía trên.';
+        return;
+      }
       new QRCode(el, {
         text: text,
         width: 150,
