@@ -262,6 +262,8 @@ public class ParkingOrderService
                 TrangThai = don.TrangThai,
                 HanThanhToan = don.HanThanhToan,
                 HanCheckIn = don.HanCheckIn,
+                HanDoVaoO = don.HanDoVaoO,
+                ServerNow = now,
                 MaGiaoDichDuyNhat = idempotencyKey,
                 DanhSachViTri = slotIds
             };
@@ -307,7 +309,7 @@ public class ParkingOrderService
             {
                 _logger.LogInformation("Đơn hàng {OrderId} đã được thanh toán trước đó (Idempotent).", orderId);
                 await tx.RollbackAsync();
-                return MapToDto(don);
+                return MapToDto(don, CurrentTime);
             }
             throw new InvalidOperationException("Đơn hàng đã được thanh toán bằng phương thức khác.");
         }
@@ -422,7 +424,7 @@ public class ParkingOrderService
             throw;
         }
 
-        return MapToDto(don);
+        return MapToDto(don, CurrentTime);
     }
 
     /// <summary>
@@ -771,7 +773,7 @@ public class ParkingOrderService
         });
 
         await _db.SaveChangesAsync();
-        return MapToDto(don);
+        return MapToDto(don, CurrentTime);
     }
 
     /// <summary>
@@ -781,9 +783,11 @@ public class ParkingOrderService
     public async Task<BookingResponseDto?> GetBookingByIdAsync(long orderId, int currentUserId, string role)
     {
         var don = await _db.DonDatChos
+            .AsNoTracking()
             .Include(d => d.DonDatChoViTris)
             .Include(d => d.MaVaoCongs)
             .Include(d => d.ThanhToans)
+            .Include(d => d.TaiKhoan)
             .FirstOrDefaultAsync(d => d.MaDon == orderId);
 
         if (don == null)
@@ -796,7 +800,7 @@ public class ParkingOrderService
             return null;
         }
 
-        return MapToDto(don);
+        return MapToDto(don, CurrentTime);
     }
 
     public async Task<List<BookingResponseDto>> GetCustomerBookingsAsync(int customerId)
@@ -811,7 +815,7 @@ public class ParkingOrderService
             .OrderByDescending(d => d.ThoiGianDat)
             .ToListAsync();
 
-        return dons.Select(MapToDto).ToList();
+        return dons.Select(d => MapToDto(d, CurrentTime)).ToList();
     }
 
     public async Task<List<BookingResponseDto>> GetStaffBookingsAsync(string? status, string? paymentMethod, int limit = 50)
@@ -846,7 +850,7 @@ public class ParkingOrderService
 
         int take = Math.Clamp(limit, 1, 200);
         var dons = await query.OrderByDescending(d => d.ThoiGianDat).Take(take).ToListAsync();
-        return dons.Select(MapToDto).ToList();
+        return dons.Select(d => MapToDto(d, CurrentTime)).ToList();
     }
 
     public async Task<object> ResolveNoSlotAsync(long orderId, ResolveNoSlotRequest request, string? staffName)
@@ -940,7 +944,7 @@ public class ParkingOrderService
         throw new ArgumentException("Hành động không hợp lệ.");
     }
 
-    public static BookingResponseDto MapToDto(DonDatCho don)
+    public static BookingResponseDto MapToDto(DonDatCho don, DateTime? serverNow = null)
     {
         var tt = don.ThanhToans.FirstOrDefault();
         string phuongThuc = tt?.HinhThuc ?? (don.MaTienMat != null ? "TIEN_MAT" : "CHUYEN_KHOAN");
@@ -962,6 +966,7 @@ public class ParkingOrderService
             HanThanhToan = don.HanThanhToan,
             HanCheckIn = don.HanCheckIn,
             HanDoVaoO = don.HanDoVaoO,
+            ServerNow = serverNow ?? DateTime.UtcNow,
             SoLanGiaHan = don.SoLanGiaHan,
             MaGiaoDichDuyNhat = tt?.MaGiaoDichDuyNhat,
             DanhSachViTri = don.DonDatChoViTris.Select(x => x.MaViTri).ToList(),

@@ -353,7 +353,7 @@
         <button class="btn-time" onclick="advanceTime(15)">+15 phút</button>
         <button class="btn-time" onclick="advanceTime(30)">+30 phút</button>
         <button class="btn-time" onclick="advanceTime(60)">+60 phút</button>
-        <button class="btn-time btn-time-reset" onclick="resetTime()">Đặt lại giờ thật</button>
+        <button class="btn-time btn-time-reset" onclick="resetTime()">Đặt lại đồng hồ thật</button>
       </div>
     </div>
 
@@ -376,13 +376,13 @@
               Thao tác trên ô đang chọn: <span id="currentSelectedSlotLabel" style="color:#2563eb;">(Hãy bấm chọn 1 ô trên sơ đồ)</span>
             </div>
             <div class="action-grid">
-              <button class="btn-control primary" onclick="setSlotState('PARK', 30)">🚗 Đặt xe vào ô (Khoảng cách 30 cm)</button>
-              <button class="btn-control" style="background:#fef3c7;border-color:#fde68a;color:#92400e;" onclick="setSlotState('OVERLAP', 60)">⚠️ Đặt xe đỗ lấn (Khoảng cách 60 cm)</button>
-              <button class="btn-control" onclick="setSlotState('LEAVE', 150)">🚙 Bỏ xe ra khỏi ô (Trả về FREE)</button>
+              <button class="btn-control primary" onclick="setSlotState('PARK')">Xe v&#224;o &#244;</button>
+              <button id="overlapControl" class="btn-control" style="background:#fef3c7;border-color:#fde68a;color:#92400e;" onclick="setSlotState('OVERLAP', 60)">Đỗ lấn (chỉ Horizontal)</button>
+              <button class="btn-control" onclick="setSlotState('LEAVE')">Xe r&#7901;i &#244;</button>
               <button class="btn-control danger" onclick="setSlotState('MAINTENANCE', 0)">🔧 Đặt BẢO TRÌ (MAINTENANCE)</button>
             </div>
             <div style="margin-top:8px;font-size:0.78rem;color:#64748b;">
-              * Lưu ý: Ô hàng E là cảm biến thật (xử lý cự ly HC-SR04; nếu 2 ô liền kề cùng đỗ lấn $\le 80$cm sẽ kích hoạt OVERLAP). Hàng A-D là ô ảo.
+              * H&#224;ng E: <span id="sensorModeHint">Overhead</span>. <span id="sensorModeExplanation">Chi&#7873;u cao v&#7853;t = SensorHeightCm - distanceCm.</span> H&#224;ng A-D l&#224; &#244; &#7843;o. OVERLAP ch&#237;nh th&#7913;c ch&#7881; d&#249;ng &#273;&#432;&#7907;c &#7903; Horizontal.
             </div>
           </div>
         </div>
@@ -483,6 +483,7 @@
   <script>
     let selectedSlotId = null;
     let slots = [];
+    let sensorConfig = { sensorMode: 'Overhead', sensorHeightCm: 250, parkedDistanceCm: 100 };
 
     function showToast(msg, type = 'info') {
       const container = document.getElementById('toastContainer');
@@ -497,6 +498,19 @@
         div.style.opacity = '0';
         setTimeout(() => div.remove(), 300);
       }, 4000);
+    }
+
+    // === CHUẨN HÓA MÚI GIỜ CHUNG ===
+    function parseDateUtc(dateInput) {
+      if (!dateInput) return null;
+      if (dateInput instanceof Date) return isNaN(dateInput.getTime()) ? null : dateInput;
+      let str = String(dateInput).trim();
+      if (!str) return null;
+      if (!str.endsWith('Z') && !str.includes('+') && !/-\d\d:\d\d$/.test(str)) {
+        str += 'Z';
+      }
+      const d = new Date(str);
+      return isNaN(d.getTime()) ? null : d;
     }
 
     // SignalR Setup với tự động kết nối lại
@@ -631,7 +645,7 @@
           const s = slotsList.find(x => x.maViTri === slotId) || {
             maViTri: slotId,
             trangThai: 'FREE',
-            khoangCachCm: 150
+            khoangCachCm: sensorConfig.sensorHeightCm
           };
 
           const cell = document.createElement('div');
@@ -641,7 +655,7 @@
           cell.innerHTML = `
             <div class="slot-id">${s.maViTri}</div>
             <div class="slot-status">${s.trangThai}</div>
-            <div class="slot-sub">${r === 'E' ? `${s.khoangCachCm ?? 150}cm` : (s.bienSo || '---')}</div>
+            <div class="slot-sub">${r === 'E' ? `${s.khoangCachCm ?? sensorConfig.sensorHeightCm}cm${sensorConfig.sensorMode === 'Overhead' ? ` &#8595; cao ${(sensorConfig.sensorHeightCm - Number(s.khoangCachCm ?? sensorConfig.sensorHeightCm)).toFixed(1)}cm` : ' t&#7899;i v&#7853;t'}` : (s.bienSo || '---')}</div>
           `;
           rowWrapper.appendChild(cell);
         }
@@ -685,6 +699,22 @@
       } catch (e) {
         showToast('Lỗi kết nối: ' + e.message, 'error');
       }
+    }
+
+    async function loadSensorConfig() {
+      try {
+        const res = await fetch('/api/demo/sensor-config');
+        if (!res.ok) return;
+        sensorConfig = await res.json();
+        const modeHint = document.getElementById('sensorModeHint');
+        const explanation = document.getElementById('sensorModeExplanation');
+        if (modeHint) modeHint.textContent = sensorConfig.sensorMode;
+        if (explanation) explanation.textContent = sensorConfig.sensorMode === 'Overhead'
+          ? `Kho\u1ea3ng c\u00e1ch t\u1eeb c\u1ea3m bi\u1ebfn xu\u1ed1ng; chi\u1ec1u cao v\u1eadt = ${sensorConfig.sensorHeightCm} - distanceCm.`
+          : 'Kho\u1ea3ng c\u00e1ch t\u1eeb c\u1ea3m bi\u1ebfn ngang t\u1edbi v\u1eadt.';
+        const overlap = document.getElementById('overlapControl');
+        if (overlap) overlap.disabled = sensorConfig.sensorMode === 'Overhead';
+      } catch (e) { console.warn('Kh\u00f4ng t\u1ea3i \u0111\u01b0\u1ee3c c\u1ea5u h\u00ecnh c\u1ea3m bi\u1ebfn', e); }
     }
 
     // Tua thời gian
@@ -904,6 +934,11 @@
 
     function renderScenariosCards() {
       const grid = document.getElementById('scenariosGrid');
+      const overlapScenario = SCENARIOS.find(s => s.id === 8);
+      if (overlapScenario && sensorConfig.sensorMode === 'Overhead') {
+        overlapScenario.desc = 'Ch\u1ec9 ch\u1ea1y v\u1edbi SensorMode=Horizontal. \u1ede Overhead, c\u1ea3m bi\u1ebfn tr\u00ean cao kh\u00f4ng x\u00e1c nh\u1eadn OVERLAP ch\u00ednh th\u1ee9c; hai \u00f4 c\u00f9ng OCCUPIED ch\u1ec9 t\u1ea1o c\u1ea3nh b\u00e1o nghi ng\u1edd.';
+        overlapScenario.expected = 'B\u1ecb b\u1ecf qua \u1edf Overhead; OVERLAP ch\u00ednh th\u1ee9c ch\u1ec9 ki\u1ec3m th\u1eed \u1edf Horizontal.';
+      }
       grid.innerHTML = SCENARIOS.map(s => `
         <div id="card-scen-${s.id}" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:16px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 2px 6px rgba(0,0,0,0.03);">
           <div>
@@ -942,7 +977,7 @@
             <div id="steps-scen-${s.id}" style="font-size:0.74rem;color:#475569;display:none;background:#f1f5f9;padding:8px 10px;border-radius:6px;margin-bottom:10px;"></div>
           </div>
 
-          <button id="btn-run-${s.id}" class="btn-control primary" style="width:100%;font-size:0.85rem;padding:8px;" onclick="runScenario(${s.id})">
+          <button id="btn-run-${s.id}" class="btn-control primary" style="width:100%;font-size:0.85rem;padding:8px;" ${s.id === 8 && sensorConfig.sensorMode === 'Overhead' ? 'disabled title="Ch&#7881; &#225;p d&#7909;ng v&#7899;i SensorMode=Horizontal"' : ''} onclick="runScenario(${s.id})">
             ▶️ Chạy kịch bản ${s.id}
           </button>
         </div>
@@ -976,7 +1011,18 @@
           afterEl.textContent = data.afterState;
         }
 
-        if (res.ok && data.passed) {
+        if (res.ok && data.skipped) {
+          badge.style.background = '#e2e8f0';
+          badge.style.color = '#475569';
+          badge.textContent = 'BỎ QUA';
+          actualEl.style.color = '#475569';
+          actualEl.style.fontStyle = 'normal';
+          actualEl.textContent = data.actual || 'K\u1ecbch b\u1ea3n kh\u00f4ng \u00e1p d\u1ee5ng v\u1edbi SensorMode hi\u1ec7n t\u1ea1i.';
+          if (stepsEl && data.steps?.length) {
+            stepsEl.innerHTML = '<strong>Ghi ch\u00fa:</strong><br>' + data.steps.join('<br>');
+            stepsEl.style.display = 'block';
+          }
+        } else if (res.ok && data.passed) {
           badge.style.background = '#dcfce7';
           badge.style.color = '#15803d';
           badge.textContent = '✓ ĐẠT (PASS)';
@@ -1026,9 +1072,11 @@
 
     // Init
     checkDemoStatus();
-    loadSlots();
+    loadSensorConfig().then(() => {
+      loadSlots();
+      renderScenariosCards();
+    });
     loadInitialLogs();
-    renderScenariosCards();
     startSignalR();
   </script>
 </body>

@@ -22,56 +22,56 @@
       "id": "sensor_e1",
       "top": -260,
       "left": 280,
-      "attrs": { "distance": "200" }
+      "attrs": { "distance": "250" }
     },
     {
       "type": "wokwi-hc-sr04",
       "id": "sensor_e2",
       "top": -140,
       "left": 280,
-      "attrs": { "distance": "200" }
+      "attrs": { "distance": "250" }
     },
     {
       "type": "wokwi-hc-sr04",
       "id": "sensor_e3",
       "top": -20,
       "left": 280,
-      "attrs": { "distance": "200" }
+      "attrs": { "distance": "250" }
     },
     {
       "type": "wokwi-hc-sr04",
       "id": "sensor_e4",
       "top": 100,
       "left": 280,
-      "attrs": { "distance": "200" }
+      "attrs": { "distance": "250" }
     },
     {
       "type": "wokwi-hc-sr04",
       "id": "sensor_e5",
       "top": -260,
       "left": 580,
-      "attrs": { "distance": "200" }
+      "attrs": { "distance": "250" }
     },
     {
       "type": "wokwi-hc-sr04",
       "id": "sensor_e6",
       "top": -140,
       "left": 580,
-      "attrs": { "distance": "200" }
+      "attrs": { "distance": "250" }
     },
     {
       "type": "wokwi-hc-sr04",
       "id": "sensor_e7",
       "top": -20,
       "left": 580,
-      "attrs": { "distance": "200" }
+      "attrs": { "distance": "250" }
     },
     {
       "type": "wokwi-hc-sr04",
       "id": "sensor_e8",
       "top": 100,
       "left": 580,
-      "attrs": { "distance": "200" }
+      "attrs": { "distance": "250" }
     }
   ],
   "connections": [

@@ -9,11 +9,19 @@ namespace SmartParking.Simulator;
 
 public class Program
 {
+    private static bool SensorModeOverhead => !string.Equals(
+        Environment.GetEnvironmentVariable("SMARTPARKING_SENSOR_MODE"),
+        "Horizontal",
+        StringComparison.OrdinalIgnoreCase);
+    private const double SensorHeightCm = 250.0;
+    private const double EmptyDistanceCm = SensorHeightCm;
+    private const double ParkedDistanceCm = SensorHeightCm - 150.0;
     private static IMqttClient? _mqttClient;
     private static string _brokerHost = "broker.hivemq.com";
     private static int _brokerPort = 1883;
     private static string _prefix = "dacn-smartparking/lot1";
-    private static string _clientId = "sim-device-" + Guid.NewGuid().ToString("N")[..6];
+    private static string _clientId = "sim-" + Guid.NewGuid().ToString("N");
+    private static volatile bool _isClearingRetained = false;
 
     public static async Task Main(string[] args)
     {
@@ -29,7 +37,7 @@ public class Program
             .WithTcpServer(_brokerHost, _brokerPort)
             .WithClientId(_clientId)
             .WithCleanSession(true)
-            .WithTimeout(TimeSpan.FromSeconds(5))
+            .WithKeepAlivePeriod(TimeSpan.FromSeconds(30))
             .Build();
 
         Console.Write($"[SIM] Đang kết nối tới MQTT Broker {_brokerHost}:{_brokerPort}... ");
@@ -47,6 +55,11 @@ public class Program
         // Đăng ký nhận tin nhắn phản hồi từ backend để hiển thị kết quả kiểm thử
         _mqttClient.ApplicationMessageReceivedAsync += e =>
         {
+            if (e.ApplicationMessage.Retain)
+            {
+                _retainedTopicsDiscovered.Add(e.ApplicationMessage.Topic);
+            }
+            if (_isClearingRetained) return Task.CompletedTask;
             string topic = e.ApplicationMessage.Topic;
             string payload = Encoding.UTF8.GetString(e.ApplicationMessage.PayloadSegment);
             Console.ForegroundColor = ConsoleColor.Cyan;
@@ -69,6 +82,11 @@ public class Program
         if (args.Length > 0)
         {
             await ExecuteCommandAsync(string.Join(" ", args));
+            if (_mqttClient != null && _mqttClient.IsConnected)
+            {
+                await _mqttClient.DisconnectAsync();
+            }
+            Console.WriteLine("[SIM] Đã hoàn thành lệnh và thoát.");
             return;
         }
 
@@ -99,7 +117,7 @@ public class Program
     private static void PrintHelp()
     {
         Console.WriteLine("\nDANH SÁCH LỆNH CÓ THỂ THỰC HIỆN:");
-        Console.WriteLine("  1. state <slotId> <distanceCm>        : Gửi cự ly cảm biến ô đỗ (ví dụ: state E1 30.5)");
+        Console.WriteLine($"  1. state <slotId> <distanceCm>        : Gửi khoảng cách {(SensorModeOverhead ? "từ cảm biến trên cao xuống" : "tới vật theo phương ngang")} (ví dụ: state E1 {(SensorModeOverhead ? ParkedDistanceCm : 30.5)})");
         Console.WriteLine("  2. pass <orderId>                     : Xe qua cổng vào barie (PASS|orderId)");
         Console.WriteLine("  3. leave <orderId>                    : Xe qua cổng ra barie (LEAVE|orderId)");
         Console.WriteLine("  4. checkpoint <cpId> [orderId]        : Xe qua checkpoint nội bộ (ví dụ: checkpoint CP1 101)");
@@ -108,9 +126,13 @@ public class Program
         Console.WriteLine("  7. snapshot                           : Gửi snapshot cảm biến toàn bộ các ô hàng E");
         Console.WriteLine("  8. scenario <1|2|3|4>                 : Chạy kịch bản tự động:");
         Console.WriteLine("       - scenario 1: Xe vào bình thường (Pass cổng -> Checkpoint -> Vào ô)");
-        Console.WriteLine("       - scenario 2: Xe đỗ lấn vạch (OVERLAP giữa E1 và E2)");
+        Console.WriteLine(SensorModeOverhead
+            ? "       - scenario 2: Hai ô kề cùng OCCUPIED (cảnh báo nghi ngờ đỗ lấn; không ghi OVERLAP)"
+            : "       - scenario 2: Xe đỗ lấn vạch (OVERLAP giữa E1 và E2)");
         Console.WriteLine("       - scenario 3: Mất điện (LWT OFFLINE) rồi online lại (ONLINE + Resync)");
         Console.WriteLine("       - scenario 4: Bãi đông xe (Gate HOLD) và tự mở lại khi xe vào ô");
+        Console.WriteLine("  9. clear-retained                     : Xóa sạch toàn bộ tin nhắn retained dưới prefix");
+        Console.WriteLine("  Chế độ mặc định: Overhead (250cm); đặt SMARTPARKING_SENSOR_MODE=Horizontal để kiểm thử ngưỡng cũ.");
         Console.WriteLine("  help                                  : Xem lại trợ giúp");
         Console.WriteLine("  exit                                  : Thoát chương trình");
     }
@@ -172,6 +194,11 @@ public class Program
                 case "scenario":
                     string sc = parts.Length > 1 ? parts[1].ToLowerInvariant() : "1";
                     await RunScenarioAsync(sc);
+                    break;
+
+                case "clear-retained":
+                case "clear_retained":
+                    await ClearRetainedAsync();
                     break;
 
                 default:
@@ -248,7 +275,7 @@ public class Program
         for (int i = 1; i <= 8; i++)
         {
             string slotId = $"{r}{i}";
-            double dist = (i == 3) ? 30.0 : 200.0; // Giả lập ô 3 có xe, 7 ô còn lại trống
+            double dist = (i == 3) ? (SensorModeOverhead ? ParkedDistanceCm : 30.0) : (SensorModeOverhead ? EmptyDistanceCm : 200.0);
             await PublishStateAsync(slotId, dist);
             await Task.Delay(15);
         }
@@ -269,21 +296,28 @@ public class Program
                 await PublishCheckpointAsync("CP1");
                 await Task.Delay(1500);
 
-                Console.WriteLine("Bước 3: Xe lùi an toàn vào ô E1 (Cảm biến báo 28.5 cm)...");
-                await PublishStateAsync("E1", 28.5);
+                double parkedDistance = SensorModeOverhead ? ParkedDistanceCm : 28.5;
+                Console.WriteLine($"Bước 3: Xe lùi an toàn vào ô E1 (Cảm biến báo {parkedDistance:F1} cm)...");
+                await PublishStateAsync("E1", parkedDistance);
                 Console.WriteLine("[KỊCH BẢN 1 HOÀN TẤT]: Backend ghi nhận xe PARKED, đèn LED chuyển ĐỎ.");
                 break;
 
             case "2":
             case "overlap":
-                Console.WriteLine("\n--- [KỊCH BẢN 2]: XE ĐỖ LẤN VẠCH (OVERLAP) ---");
-                Console.WriteLine("Bước 1: Cảm biến ô E1 phát hiện vật thể mép vạch (cự ly 65cm - PARTIAL)...");
-                await PublishStateAsync("E1", 65.0);
+                Console.WriteLine(SensorModeOverhead
+                    ? "\n--- [KỊCH BẢN 2]: NGHI NGỜ ĐỖ LẤN (OVERHEAD) ---"
+                    : "\n--- [KỊCH BẢN 2]: XE ĐỖ LẤN VẠCH (OVERLAP) ---");
+                double firstDistance = SensorModeOverhead ? ParkedDistanceCm : 65.0;
+                double secondDistance = SensorModeOverhead ? ParkedDistanceCm : 70.0;
+                Console.WriteLine($"Bước 1: Cảm biến ô E1 báo {firstDistance:F1} cm...");
+                await PublishStateAsync("E1", firstDistance);
                 await Task.Delay(1000);
 
-                Console.WriteLine("Bước 2: Cảm biến ô liền kề E2 đồng thời phát hiện vật thể (cự ly 70cm - PARTIAL)...");
-                await PublishStateAsync("E2", 70.0);
-                Console.WriteLine("[KỊCH BẢN 2 HOÀN TẤT]: Backend phát hiện cặp ô lấn vạch (OVERLAP), bật đèn VÀNG và phát cảnh báo!");
+                Console.WriteLine($"Bước 2: Cảm biến ô liền kề E2 báo {secondDistance:F1} cm...");
+                await PublishStateAsync("E2", secondDistance);
+                Console.WriteLine(SensorModeOverhead
+                    ? "[HOÀN TẤT]: Backend chỉ phát cảnh báo nghi ngờ; trạng thái ô không đổi thành OVERLAP."
+                    : "[HOÀN TẤT]: Backend phát hiện OVERLAP, bật đèn VÀNG và phát cảnh báo!");
                 break;
 
             case "3":
@@ -338,5 +372,98 @@ public class Program
             .Build();
 
         await _mqttClient.PublishAsync(message);
+    }
+
+    private static readonly HashSet<string> _retainedTopicsDiscovered = new(StringComparer.OrdinalIgnoreCase);
+
+    public static async Task ClearRetainedAsync()
+    {
+        if (_mqttClient == null || !_mqttClient.IsConnected)
+        {
+            Console.WriteLine("[SIM] LỖI: Không thể kết nối broker để xóa retained.");
+            return;
+        }
+
+        _isClearingRetained = true;
+        try
+        {
+            Console.WriteLine($"[SIM] Đang quét và xóa toàn bộ tin nhắn retained dưới prefix '{_prefix}'...");
+
+            // Đợi 1.5 giây để nhận toàn bộ tin retained từ broker
+            Console.WriteLine("[SIM] Đang lắng nghe tin retained từ broker (1.5 giây)...");
+            await Task.Delay(1500);
+
+            // Danh sách các topic đã biết trong hệ thống để chủ động clear (phòng trường hợp broker không kịp push)
+            var targetTopics = new HashSet<string>(_retainedTopicsDiscovered, StringComparer.OrdinalIgnoreCase);
+            var knownTopics = new List<string>
+            {
+                $"{_prefix}/gate/in/cmd",
+                $"{_prefix}/gate/out/cmd",
+                $"{_prefix}/gate/in/event",
+                $"{_prefix}/gate/out/event",
+                $"{_prefix}/guide/cmd",
+                $"{_prefix}/display/cmd",
+                $"{_prefix}/summary",
+                $"{_prefix}/alert",
+                $"{_prefix}/ack",
+                $"{_prefix}/resync",
+                $"{_prefix}/checkpoint/CP1/event",
+                $"{_prefix}/checkpoint/CP2/event",
+                $"{_prefix}/device/esp32_lot1/status",
+                $"{_prefix}/device/esp32_lot1/power",
+                $"{_prefix}/device/esp32_gate/status",
+                $"{_prefix}/device/esp32_gate/power",
+            };
+
+            string[] rows = { "A", "B", "C", "D", "E" };
+            foreach (var r in rows)
+            {
+                knownTopics.Add($"{_prefix}/device/esp32_row_{r.ToLowerInvariant()}/status");
+                knownTopics.Add($"{_prefix}/device/esp32_row_{r.ToLowerInvariant()}/power");
+                for (int col = 1; col <= 8; col++)
+                {
+                    string slotId = $"{r}{col}";
+                    knownTopics.Add($"{_prefix}/slot/{slotId}/state");
+                    knownTopics.Add($"{_prefix}/slot/{slotId}/cmd");
+                }
+            }
+
+            foreach (var t in knownTopics)
+            {
+                targetTopics.Add(t);
+            }
+
+            Console.WriteLine($"[SIM] Tổng số topic cần dọn dẹp: {targetTopics.Count}. Đang gửi bản tin xóa...");
+
+            int clearedCount = 0;
+            foreach (string topic in targetTopics)
+            {
+                try
+                {
+                    // Xóa retained bằng cách publish payload rỗng (0 bytes) kèm retain: true với QoS 0
+                    var emptyMsg = new MqttApplicationMessageBuilder()
+                        .WithTopic(topic)
+                        .WithPayload(Array.Empty<byte>())
+                        .WithQualityOfServiceLevel(MQTTnet.Protocol.MqttQualityOfServiceLevel.AtMostOnce)
+                        .WithRetainFlag(true)
+                        .Build();
+
+                    await _mqttClient.PublishAsync(emptyMsg);
+                    clearedCount++;
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[SIM] Lỗi xóa topic {topic}: {ex.Message}");
+                }
+            }
+
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine($"[SIM] THÀNH CÔNG: Đã xóa retained cho {clearedCount} topic dưới prefix '{_prefix}'!");
+            Console.ResetColor();
+        }
+        finally
+        {
+            _isClearingRetained = false;
+        }
     }
 }

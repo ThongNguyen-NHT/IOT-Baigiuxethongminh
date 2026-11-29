@@ -18,15 +18,23 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
     private readonly ILogger<MqttBackgroundService> _logger;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly MqttSettings _settings;
+    private readonly IOptionsMonitor<ParkingPolicySettings>? _policyOptions;
 
     private readonly IMqttClient _client;
     
     private readonly SemaphoreSlim _messageLock = new(1, 1);
     private int _isSubscribing = 0;
     private static readonly ConcurrentDictionary<string, (double DistanceCm, DateTime Timestamp)> _recentSlotReadings = new();
+    private static readonly ConcurrentDictionary<string, (string Status, DateTime Timestamp)> _recentOverheadStateChanges = new();
+    private static readonly ConcurrentDictionary<string, (string Type, DateTime Timestamp)> _recentSensorAlerts = new();
+    private static readonly ConcurrentDictionary<string, DateTime> _onlineDevicesInSession = new(StringComparer.OrdinalIgnoreCase);
     private static readonly int[] ReconnectBackoffs = { 1, 2, 5, 10, 30 };
 
     public bool IsConnected => _client != null && _client.IsConnected;
+
+    public static void ResetSessionDevices() => _onlineDevicesInSession.Clear();
+    public static bool IsDeviceOnlineInSession(string deviceId) => _onlineDevicesInSession.ContainsKey(deviceId);
+    public static void RecordDeviceOnline(string deviceId, DateTime timestamp) => _onlineDevicesInSession[deviceId] = timestamp;
 
     public static void RecordSlotReading(string slotId, double distanceCm, DateTime timestamp)
     {
@@ -67,11 +75,13 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
     public MqttBackgroundService(
         ILogger<MqttBackgroundService> logger,
         IServiceScopeFactory scopeFactory,
-        IOptions<MqttSettings> options)
+        IOptions<MqttSettings> options,
+        IOptionsMonitor<ParkingPolicySettings>? policyOptions = null)
     {
         _logger = logger;
         _scopeFactory = scopeFactory;
         _settings = options.Value;
+        _policyOptions = policyOptions;
 
         var factory = new MqttFactory();
         _client = factory.CreateMqttClient();
@@ -139,8 +149,6 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
                         options,
                         stoppingToken);
 
-                    _logger.LogInformation("MQTT client đã kết nối tới {Host}:{Port}. Đang subscribe lại toàn bộ topics...", _settings.Host, targetPort);
-                    await SubscribeTopicsAsync();
                     reconnectAttempts = 0;
 
                     // Khởi tạo/khôi phục cự ly RAM và tính toán lại OVERLAP từ DB khi vừa kết nối
@@ -149,7 +157,19 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
                         using var initScope = _scopeFactory.CreateScope();
                         var db = initScope.ServiceProvider.GetRequiredService<SmartParkingDbContext>();
                         var notifier = initScope.ServiceProvider.GetService<IParkingNotificationService>();
-                        await RestoreAndRecalculateOverlapFromDbAsync(db, this, notifier, _settings.TopicPrefix);
+                        await RestoreAndRecalculateOverlapFromDbAsync(db, this, notifier, _settings.TopicPrefix, _policyOptions?.CurrentValue.SensorMode ?? "Overhead");
+                        bool isDemoInit = _policyOptions?.CurrentValue?.DemoMode ?? false;
+                        if (isDemoInit)
+                        {
+                            var virtualDevs = await db.ThietBis.Where(t => t.LaThietBiAo).ToListAsync(stoppingToken);
+                            foreach (var vd in virtualDevs)
+                            {
+                                if (vd.TrangThai == "ONLINE")
+                                {
+                                    _onlineDevicesInSession[vd.MaThietBi] = DateTime.UtcNow;
+                                }
+                            }
+                        }
                         await PublishSummaryAsync(db);
                     }
                     catch (Exception initEx)
@@ -484,166 +504,269 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
 
     private async Task HandleSlotStateAsync(IServiceScope scope, string topicName, string payload)
     {
-        var parts = topicName.Split('/');
-        if (parts.Length < 3) return;
-        string slotId = parts[1].ToUpperInvariant();
-
-        double distanceCm = -1;
         try
         {
-            if (payload.TrimStart().StartsWith("{"))
+            var parts = topicName.Split('/');
+            if (parts.Length < 3) return;
+            string slotId = parts[1].ToUpperInvariant();
+
+            double distanceCm = -1;
+            try
             {
-                using var doc = JsonDocument.Parse(payload);
-                if (doc.RootElement.TryGetProperty("distanceCm", out var dProp))
-                    distanceCm = dProp.GetDouble();
-                else if (doc.RootElement.TryGetProperty("distance", out var distProp))
-                    distanceCm = distProp.GetDouble();
+                if (payload.TrimStart().StartsWith("{"))
+                {
+                    using var doc = JsonDocument.Parse(payload);
+                    if (doc.RootElement.TryGetProperty("distanceCm", out var dProp))
+                    {
+                        if (dProp.ValueKind == JsonValueKind.Number && dProp.TryGetDouble(out double val))
+                            distanceCm = val;
+                    }
+                    else if (doc.RootElement.TryGetProperty("distance", out var distProp))
+                    {
+                        if (distProp.ValueKind == JsonValueKind.Number && distProp.TryGetDouble(out double val))
+                            distanceCm = val;
+                    }
+                }
+                else if (double.TryParse(payload, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double parsedVal))
+                {
+                    distanceCm = parsedVal;
+                }
             }
-            else if (double.TryParse(payload, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double parsedVal))
+            catch (Exception ex)
             {
-                distanceCm = parsedVal;
+                _logger.LogWarning("Bỏ qua tin nhắn slot state không đúng định dạng JSON: {Topic} - {Payload} ({Error})", topicName, payload, ex.Message);
+                return;
             }
+
+            var policy = _policyOptions?.CurrentValue ?? new ParkingPolicySettings { SensorMode = "Horizontal" };
+            var reading = SensorDistanceRules.Evaluate(policy, distanceCm);
+            if (!reading.IsValid)
+            {
+                _logger.LogWarning("Bỏ qua giá trị khoảng cách ngoài phạm vi cấu hình: {DistanceCm} trên {Topic} (Payload: {Payload})", distanceCm, topicName, payload);
+                return;
+            }
+
+            var db = scope.ServiceProvider.GetRequiredService<SmartParkingDbContext>();
+            var slot = await db.ViTriDoXes.FindAsync(slotId);
+            if (slot == null)
+            {
+                _logger.LogWarning("Không tìm thấy ô đỗ {SlotId} trong cơ sở dữ liệu.", slotId);
+                return;
+            }
+
+            DateTime now = DateTime.UtcNow;
+            _recentSlotReadings[slotId] = (distanceCm, now);
+
+            string oldStatus = slot.TrangThai;
+            string newStatus;
+
+            if (SensorDistanceRules.IsOverhead(policy))
+            {
+                newStatus = reading.Status == "FREE" && oldStatus is "GUIDING" or "BOOKED" or "BOOKED_FUTURE" or "HELD"
+                    ? oldStatus
+                    : reading.Status;
+                if (reading.AlertType != null &&
+                    (!_recentSensorAlerts.TryGetValue(slotId, out var priorAlert) || priorAlert.Type != reading.AlertType || (now - priorAlert.Timestamp).TotalSeconds >= 30))
+                {
+                    _recentSensorAlerts[slotId] = (reading.AlertType, now);
+                    string detail = reading.ObjectHeightCm.HasValue
+                        ? $"distance={distanceCm:F1}cm, estimatedHeight={reading.ObjectHeightCm.Value:F1}cm"
+                        : $"distance={distanceCm:F1}cm";
+                    _logger.LogWarning("{AlertType} at {SlotId}: {Detail}", reading.AlertType, slotId, detail);
+                    db.NhatKyHeThongs.Add(new NhatKyHeThong
+                    {
+                        LoaiSuKien = reading.AlertType,
+                        NguonSuKien = "ESP32",
+                        MucDo = "WARNING",
+                        NoiDung = $"{reading.AlertType}: ô {slotId}, {detail}. Chiều cao vật = SensorHeightCm - distanceCm."
+                    });
+                    await PublishAsync($"{_settings.TopicPrefix.TrimEnd('/')}/alert",
+                        JsonSerializer.Serialize(new { source = "BACKEND", @event = reading.AlertType, slot = slotId, distanceCm, objectHeightCm = reading.ObjectHeightCm }));
+                    var objectNotifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
+                    if (objectNotifier != null)
+                        await objectNotifier.NotifyAlertAsync(reading.AlertType, $"{reading.AlertType} tại ô {slotId} ({detail})");
+                }
+
+                if (oldStatus != newStatus && newStatus == "OCCUPIED")
+                {
+                    _recentOverheadStateChanges[slotId] = (newStatus, now);
+                    string? suspect = await FindSuspectedOverheadOverlapAsync(db, slotId, now, policy.OverlapWindowSec);
+                    if (suspect != null)
+                    {
+                        const string eventType = "SUSPECTED_OVERLAP";
+                        string message = $"Nghi ngờ đỗ lấn giữa {slotId} và {suspect}: hai ô kề nhau cùng chuyển OCCUPIED trong {policy.OverlapWindowSec}s, không có đơn khớp. Cần kiểm tra thực địa; cảm biến trên cao không xác nhận OVERLAP.";
+                        db.NhatKyHeThongs.Add(new NhatKyHeThong
+                        {
+                            LoaiSuKien = eventType,
+                            NguonSuKien = "BACKEND",
+                            MucDo = "WARNING",
+                            NoiDung = message
+                        });
+                        await PublishAsync($"{_settings.TopicPrefix.TrimEnd('/')}/alert",
+                            JsonSerializer.Serialize(new { source = "BACKEND", @event = eventType, slot = slotId, adjacent = suspect, suspected = true, message }));
+                        var suspectNotifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
+                        if (suspectNotifier != null)
+                            await suspectNotifier.NotifyAlertAsync(eventType, message);
+                    }
+                }
+            }
+            // Horizontal mode preserves the former 40/80 cm behavior.
+            else if (distanceCm <= 40.0)
+            {
+                newStatus = "OCCUPIED";
+            }
+            else if (distanceCm <= 80.0)
+            {
+                string? adjacentSlotId = FindAdjacentSlotWithPartial(slotId, now, 30);
+                if (adjacentSlotId != null)
+                {
+                    newStatus = "OVERLAP";
+
+                    // Đồng thời cập nhật ô liền kề trong DB sang OVERLAP nếu chưa là OVERLAP
+                    var adjSlot = await db.ViTriDoXes.FindAsync(adjacentSlotId);
+                    if (adjSlot != null && adjSlot.TrangThai != "OVERLAP")
+                    {
+                        adjSlot.TrangThai = "OVERLAP";
+                        adjSlot.LanCapNhat = now;
+                    }
+
+                    string prefix = _settings.TopicPrefix.TrimEnd('/');
+                    await PublishAsync($"{prefix}/alert", $"{{\"source\":\"BACKEND\",\"event\":\"OVERLAP\",\"slot\":\"{slotId}\",\"adjacent\":\"{adjacentSlotId}\",\"distanceCm\":{distanceCm}}}");
+                    await PublishAsync($"{prefix}/slot/{slotId}/cmd", "YELLOW");
+                    await PublishAsync($"{prefix}/slot/{adjacentSlotId}/cmd", "YELLOW");
+
+                    var alertNotifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
+                    if (alertNotifier != null)
+                    {
+                        await alertNotifier.NotifyAlertAsync("OVERLAP", $"Phát hiện xe đỗ lấn vạch giữa ô {slotId} và {adjacentSlotId} (cự ly: {distanceCm:F1} cm)");
+                    }
+
+                    db.NhatKyHeThongs.Add(new NhatKyHeThong
+                    {
+                        LoaiSuKien = "OVERLAP_WARNING",
+                        NguonSuKien = "ESP32",
+                        MucDo = "WARNING",
+                        NoiDung = $"Phát hiện đỗ lấn vạch (OVERLAP) tại ô {slotId} (cự ly {distanceCm:F1}cm) liên đới ô liền kề {adjacentSlotId}."
+                    });
+                }
+                else
+                {
+                    // PARTIAL chỉ tồn tại trong bộ đệm RAM để phát hiện OVERLAP, KHÔNG BAO GIỜ ghi vào cột TrangThai
+                    if (slot.TrangThai == "GUIDING" || slot.TrangThai == "BOOKED" || slot.TrangThai == "HELD")
+                    {
+                        newStatus = slot.TrangThai;
+                    }
+                    else
+                    {
+                        newStatus = "FREE";
+                    }
+                }
+            }
+            else
+            {
+                if (slot.TrangThai == "GUIDING" || slot.TrangThai == "BOOKED" || slot.TrangThai == "HELD")
+                {
+                    newStatus = slot.TrangThai;
+                }
+                else
+                {
+                    newStatus = "FREE";
+                }
+            }
+
+            // Kiểm tra tập hợp trạng thái hợp lệ trước khi ghi vào DB (9 giá trị hợp lệ của CK_ViTriDoXe_TrangThai)
+            if (!ViTriDoXe.IsValidStatus(newStatus))
+            {
+                _logger.LogWarning("Bỏ qua trạng thái không hợp lệ '{NewStatus}' cho ô {SlotId} (Payload: {Payload}). Chỉ chấp nhận 9 trạng thái hợp lệ.",
+                    newStatus, slotId, payload);
+                return;
+            }
+
+            slot.KhoangCachCm = (decimal)distanceCm;
+            slot.TrangThai = newStatus;
+            slot.LanCapNhat = now;
+
+            if (oldStatus != newStatus)
+            {
+                db.LichSuCamBiens.Add(new LichSuCamBien
+                {
+                    MaViTri = slot.MaViTri,
+                    KhoangCachCm = slot.KhoangCachCm,
+                    TrangThaiCu = oldStatus,
+                    TrangThaiMoi = newStatus,
+                    ThoiGianGhiNhan = now
+                });
+            }
+
+            if (newStatus == "OCCUPIED")
+            {
+                var activeOrder = await db.DonDatChos
+                    .Include(d => d.DonDatChoViTris)
+                    .Where(d => (d.TrangThai == "ENTERED" || d.TrangThai == "PAID") && d.DonDatChoViTris.Any(v => v.MaViTri == slotId))
+                    .FirstOrDefaultAsync();
+
+                if (activeOrder != null)
+                {
+                    activeOrder.TrangThai = "PARKED";
+                    foreach (var detail in activeOrder.DonDatChoViTris.Where(v => v.MaViTri == slotId))
+                    {
+                        detail.TrangThai = "OCCUPIED";
+                        detail.ThoiGianVaoO = now;
+                    }
+
+                    db.NhatKyHeThongs.Add(new NhatKyHeThong
+                    {
+                        MaDon = activeOrder.MaDon,
+                        LoaiSuKien = "VEHICLE_PARKED",
+                        NguonSuKien = "ESP32",
+                        MucDo = "INFO",
+                        NoiDung = $"Xe đã đỗ an toàn vào ô {slotId}. Đơn chuyển sang PARKED."
+                    });
+
+                    string prefix = _settings.TopicPrefix.TrimEnd('/');
+                    await PublishAsync($"{prefix}/slot/{slotId}/cmd", "RED");
+
+                    // Khi xe đỗ thành công -> Số xe tìm chỗ giảm -> Tự động mở lại cổng vào nếu đang HOLD
+                    int searchingCount = await db.DonDatChos.CountAsync(d => d.TrangThai == "ENTERED" && d.MaDon != activeOrder.MaDon);
+                    if (searchingCount < 3)
+                    {
+                        await PublishAsync($"{prefix}/gate/in/cmd", "{\"cmd\":\"OPEN\",\"reason\":\"UNHOLD\",\"message\":\"Bãi xe đã thông thoáng\"}");
+                    }
+                }
+            }
+
+            await db.SaveChangesAsync();
+
+            var notifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
+            if (notifier != null)
+            {
+                await notifier.NotifySlotChangedAsync(slot.MaViTri, newStatus, (decimal)distanceCm);
+                await notifier.NotifySlotsReloadAsync();
+            }
+
+            await PublishSummaryAsync(db);
+        }
+        catch (DbUpdateException dbEx)
+        {
+            _logger.LogWarning("Lỗi cập nhật CSDL khi xử lý {Topic}: {Message} (Payload: {Payload})",
+                topicName, dbEx.InnerException?.Message ?? dbEx.Message, payload);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Lỗi đọc khoảng cách từ slot state: {Payload}", payload);
-            return;
+            _logger.LogWarning("Lỗi xử lý {Topic}: {Message} (Payload: {Payload})",
+                topicName, ex.Message, payload);
         }
-
-        if (distanceCm < 0) return;
-
-        var db = scope.ServiceProvider.GetRequiredService<SmartParkingDbContext>();
-        var slot = await db.ViTriDoXes.FindAsync(slotId);
-        if (slot == null) return;
-
-        DateTime now = DateTime.UtcNow;
-        _recentSlotReadings[slotId] = (distanceCm, now);
-
-        string oldStatus = slot.TrangThai;
-        string newStatus;
-
-        // Đánh giá khoảng cách
-        // <= 40 cm: OCCUPIED
-        // 40 < d <= 80 cm: PARTIAL (kiểm tra OVERLAP ô liền kề)
-        // > 80 cm: FREE
-        if (distanceCm <= 40.0)
-        {
-            newStatus = "OCCUPIED";
-        }
-        else if (distanceCm <= 80.0)
-        {
-            string? adjacentSlotId = FindAdjacentSlotWithPartial(slotId, now, 30);
-            if (adjacentSlotId != null)
-            {
-                newStatus = "OVERLAP";
-
-                string prefix = _settings.TopicPrefix.TrimEnd('/');
-                await PublishAsync($"{prefix}/alert", $"{{\"source\":\"BACKEND\",\"event\":\"OVERLAP\",\"slot\":\"{slotId}\",\"adjacent\":\"{adjacentSlotId}\",\"distanceCm\":{distanceCm}}}");
-                await PublishAsync($"{prefix}/slot/{slotId}/cmd", "YELLOW");
-                await PublishAsync($"{prefix}/slot/{adjacentSlotId}/cmd", "YELLOW");
-
-                var alertNotifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
-                if (alertNotifier != null)
-                {
-                    await alertNotifier.NotifyAlertAsync("OVERLAP", $"Phát hiện xe đỗ lấn vạch giữa ô {slotId} và {adjacentSlotId} (cự ly: {distanceCm:F1} cm)");
-                }
-
-                db.NhatKyHeThongs.Add(new NhatKyHeThong
-                {
-                    LoaiSuKien = "OVERLAP_WARNING",
-                    NguonSuKien = "ESP32",
-                    MucDo = "WARNING",
-                    NoiDung = $"Phát hiện đỗ lấn vạch (OVERLAP) tại ô {slotId} (cự ly {distanceCm:F1}cm) liên đới ô liền kề {adjacentSlotId}."
-                });
-            }
-            else
-            {
-                newStatus = "PARTIAL";
-            }
-        }
-        else
-        {
-            if (slot.TrangThai == "GUIDING" || slot.TrangThai == "BOOKED" || slot.TrangThai == "HELD")
-            {
-                newStatus = slot.TrangThai;
-            }
-            else
-            {
-                newStatus = "FREE";
-            }
-        }
-
-        slot.KhoangCachCm = (decimal)distanceCm;
-        slot.TrangThai = newStatus;
-        slot.LanCapNhat = now;
-
-        if (oldStatus != newStatus)
-        {
-            db.LichSuCamBiens.Add(new LichSuCamBien
-            {
-                MaViTri = slot.MaViTri,
-                KhoangCachCm = slot.KhoangCachCm,
-                TrangThaiCu = oldStatus,
-                TrangThaiMoi = newStatus,
-                ThoiGianGhiNhan = now
-            });
-        }
-
-        if (newStatus == "OCCUPIED")
-        {
-            var activeOrder = await db.DonDatChos
-                .Include(d => d.DonDatChoViTris)
-                .Where(d => (d.TrangThai == "ENTERED" || d.TrangThai == "PAID") && d.DonDatChoViTris.Any(v => v.MaViTri == slotId))
-                .FirstOrDefaultAsync();
-
-            if (activeOrder != null)
-            {
-                activeOrder.TrangThai = "PARKED";
-                foreach (var detail in activeOrder.DonDatChoViTris.Where(v => v.MaViTri == slotId))
-                {
-                    detail.TrangThai = "OCCUPIED";
-                    detail.ThoiGianVaoO = now;
-                }
-
-                db.NhatKyHeThongs.Add(new NhatKyHeThong
-                {
-                    MaDon = activeOrder.MaDon,
-                    LoaiSuKien = "VEHICLE_PARKED",
-                    NguonSuKien = "ESP32",
-                    MucDo = "INFO",
-                    NoiDung = $"Xe đã đỗ an toàn vào ô {slotId}. Đơn chuyển sang PARKED."
-                });
-
-                string prefix = _settings.TopicPrefix.TrimEnd('/');
-                await PublishAsync($"{prefix}/slot/{slotId}/cmd", "RED");
-
-                // Khi xe đỗ thành công -> Số xe tìm chỗ giảm -> Tự động mở lại cổng vào nếu đang HOLD
-                int searchingCount = await db.DonDatChos.CountAsync(d => d.TrangThai == "ENTERED" && d.MaDon != activeOrder.MaDon);
-                if (searchingCount < 3)
-                {
-                    await PublishAsync($"{prefix}/gate/in/cmd", "{\"cmd\":\"OPEN\",\"reason\":\"UNHOLD\",\"message\":\"Bãi xe đã thông thoáng\"}");
-                }
-            }
-        }
-
-        await db.SaveChangesAsync();
-
-        var notifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
-        if (notifier != null)
-        {
-            await notifier.NotifySlotChangedAsync(slot.MaViTri, newStatus, (decimal)distanceCm);
-            await notifier.NotifySlotsReloadAsync();
-        }
-
-        await PublishSummaryAsync(db);
     }
 
     public static async Task<int> RestoreAndRecalculateOverlapFromDbAsync(
         SmartParkingDbContext db,
         IMqttPublisher? mqtt = null,
         IParkingNotificationService? notifier = null,
-        string prefix = "dacn-smartparking/lot1")
+        string prefix = "dacn-smartparking/lot1",
+        string sensorMode = "Horizontal")
     {
+        if (string.Equals(sensorMode, "Overhead", StringComparison.OrdinalIgnoreCase))
+            return 0;
         DateTime now = DateTime.UtcNow;
         var slots = await db.ViTriDoXes
             .Where(s => s.KhoangCachCm != null)
@@ -744,11 +867,30 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
             string adjId = $"{row}{adjCol}";
             if (_recentSlotReadings.TryGetValue(adjId, out var reading))
             {
-                if (reading.DistanceCm <= 80.0 && (now - reading.Timestamp).TotalSeconds <= windowSec)
+                if (reading.DistanceCm > 40.0 && reading.DistanceCm <= 80.0 && (now - reading.Timestamp).TotalSeconds <= windowSec)
                 {
                     return adjId;
                 }
             }
+        }
+        return null;
+    }
+
+    private static async Task<string?> FindSuspectedOverheadOverlapAsync(
+        SmartParkingDbContext db, string slotId, DateTime now, int windowSec)
+    {
+        if (slotId.Length < 2 || !int.TryParse(slotId[1..], out int col)) return null;
+        foreach (int adjacentCol in new[] { col - 1, col + 1 })
+        {
+            if (adjacentCol is < 1 or > 8) continue;
+            string adjacentId = $"{slotId[0]}{adjacentCol}";
+            if (!_recentOverheadStateChanges.TryGetValue(adjacentId, out var changed) ||
+                changed.Status != "OCCUPIED" || (now - changed.Timestamp).TotalSeconds > windowSec) continue;
+
+            bool hasMatchingOrder = await db.DonDatChoViTris.AnyAsync(v =>
+                (v.MaViTri == slotId || v.MaViTri == adjacentId) &&
+                (v.DonDatCho.TrangThai == "ENTERED" || v.DonDatCho.TrangThai == "PARKED" || v.DonDatCho.TrangThai == "GUIDING"));
+            if (!hasMatchingOrder) return adjacentId;
         }
         return null;
     }
@@ -763,64 +905,98 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
         var db = scope.ServiceProvider.GetRequiredService<SmartParkingDbContext>();
         DateTime now = DateTime.UtcNow;
 
-        // Cập nhật trạng thái thiết bị trong bảng ThietBi (nếu có)
-        try
+        // 1. Chỉ xử lý status/LWT của thiết bị có trong bảng ThietBi; thiết bị lạ thì log một dòng cảnh báo và bỏ qua
+        var dev = await db.ThietBis.FindAsync(deviceId);
+        if (dev == null)
         {
-            var dev = await db.ThietBis.FindAsync(deviceId);
-            if (dev != null)
-            {
-                dev.TrangThai = status;
-                dev.LanCapNhat = now;
-            }
+            _logger.LogWarning("thiết bị không đăng ký: {DeviceId}", deviceId);
+            return;
         }
-        catch { /* Fallback nếu bảng chưa tạo */ }
 
-        // Xác định loại thiết bị và hàng ô tương ứng
-        string? targetRow = null;
-        if (deviceId.StartsWith("esp32_row_"))
+        bool isDemoMode = _policyOptions?.CurrentValue?.DemoMode ??
+            (scope.ServiceProvider.GetService<IOptions<ParkingPolicySettings>>()?.Value?.DemoMode ?? false);
+        if (isDemoMode && dev.LaThietBiAo && status == "OFFLINE")
         {
-            targetRow = deviceId["esp32_row_".Length..].ToUpperInvariant();
+            _logger.LogInformation("DemoMode=true: Thiết bị ảo {DeviceId} được coi là ONLINE mặc định. Bỏ qua tín hiệu OFFLINE tự động từ MQTT broker (chỉ UNKNOWN khi người dùng chủ động ngắt điện trong Demo/Hardware).", deviceId);
+            return;
         }
-        else if (deviceId == "esp32_lot1")
+
+        // Cập nhật trạng thái thiết bị trong bảng ThietBi
+        dev.TrangThai = status;
+        dev.LanCapNhat = now;
+
+        var notifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
+        if (notifier != null)
         {
-            targetRow = "E";
+            await notifier.NotifyDeviceChangedAsync(deviceId, status, now);
         }
+
+        // 2. Bỏ hardcode hàng E, lấy HangO trực tiếp từ cấu hình ThietBi
+        string? targetRow = dev.HangO?.ToUpperInvariant();
 
         if (status == "OFFLINE")
         {
-            if (!string.IsNullOrEmpty(targetRow))
+            // 3. Chỉ coi là mất điện thật khi thiết bị đã từng ONLINE trong phiên chạy hiện tại
+            bool wasOnlineInSession = _onlineDevicesInSession.ContainsKey(deviceId);
+
+            if (wasOnlineInSession)
             {
-                var affectedSlots = await db.ViTriDoXes.Where(s => s.Hang == targetRow).ToListAsync();
-                foreach (var slot in affectedSlots)
-                {
-                    slot.TrangThai = "UNKNOWN";
-                    slot.LanCapNhat = now;
-                }
-                _logger.LogWarning("Device {DeviceId} OFFLINE LWT trigger. Marked row {Row} slots as UNKNOWN.", deviceId, targetRow);
+                // Mất điện thật trong phiên chạy
+                await ApplyDeviceOfflineAsync(scope, db, dev, targetRow, now);
             }
-
-            db.NhatKyHeThongs.Add(new NhatKyHeThong
+            else
             {
-                LoaiSuKien = "DEVICE_OFFLINE_LWT",
-                NguonSuKien = "ESP32",
-                MucDo = "ERROR",
-                NoiDung = $"Mất kết nối thiết bị {deviceId} (LWT OFFLINE). {(targetRow != null ? $"Các ô đỗ hàng {targetRow} đã chuyển sang UNKNOWN." : "Thiết bị cổng đã ngắt kết nối.")}"
-            });
+                // Tin retained OFFLINE cũ lúc khởi động: chỉ ghi trạng thái thiết bị = OFFLINE trong DB
+                await db.SaveChangesAsync();
 
-            await db.SaveChangesAsync();
+                int graceSec = 30;
+                var policyOpts = scope.ServiceProvider.GetService<IOptions<ParkingPolicySettings>>();
+                if (policyOpts?.Value?.DeviceGraceSec > 0)
+                {
+                    graceSec = policyOpts.Value.DeviceGraceSec;
+                }
 
-            string prefix = _settings.TopicPrefix.TrimEnd('/');
-            await PublishAsync($"{prefix}/alert", $"{{\"source\":\"BACKEND\",\"event\":\"DEVICE_OFFLINE\",\"deviceId\":\"{deviceId}\",\"message\":\"LWT trigger: Device {deviceId} disconnected\"}}");
+                _logger.LogInformation(
+                    "Nhận trạng thái OFFLINE lúc khởi động cho thiết bị {DeviceId}. Chờ {GraceSec}s trước khi kiểm tra đánh dấu ô.",
+                    deviceId,
+                    graceSec);
 
-            var notifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
-            if (notifier != null)
-            {
-                await notifier.NotifyAlertAsync("DEVICE_OFFLINE", $"Thiết bị {deviceId} mất kết nối (LWT)");
-                await notifier.NotifySlotsReloadAsync();
+                if (!string.IsNullOrEmpty(targetRow))
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await Task.Delay(TimeSpan.FromSeconds(graceSec));
+                            if (!_onlineDevicesInSession.ContainsKey(deviceId))
+                            {
+                                using var graceScope = _scopeFactory.CreateScope();
+                                var graceDb = graceScope.ServiceProvider.GetRequiredService<SmartParkingDbContext>();
+                                var graceDev = await graceDb.ThietBis.FindAsync(deviceId);
+                                if (graceDev != null && graceDev.TrangThai == "OFFLINE" && !_onlineDevicesInSession.ContainsKey(deviceId))
+                                {
+                                    _logger.LogWarning(
+                                        "Hết {GraceSec}s grace period, thiết bị {DeviceId} vẫn chưa online. Đánh dấu hàng {Row} là UNKNOWN.",
+                                        graceSec,
+                                        deviceId,
+                                        targetRow);
+
+                                    await ApplyDeviceOfflineAsync(graceScope, graceDb, graceDev, targetRow, DateTime.UtcNow);
+                                }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning("Lỗi xử lý grace period cho thiết bị {DeviceId}: {Msg}", deviceId, ex.Message);
+                        }
+                    });
+                }
             }
         }
         else if (status == "ONLINE")
         {
+            _onlineDevicesInSession[deviceId] = now;
+
             db.NhatKyHeThongs.Add(new NhatKyHeThong
             {
                 LoaiSuKien = "DEVICE_ONLINE",
@@ -835,6 +1011,41 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
             {
                 await HandleResyncAuditAsync(scope, targetRow);
             }
+        }
+    }
+
+    private async Task ApplyDeviceOfflineAsync(IServiceScope scope, SmartParkingDbContext db, ThietBi dev, string? targetRow, DateTime now)
+    {
+        if (!string.IsNullOrEmpty(targetRow))
+        {
+            var affectedSlots = await db.ViTriDoXes.Where(s => s.Hang == targetRow).ToListAsync();
+            foreach (var slot in affectedSlots)
+            {
+                slot.TrangThai = "UNKNOWN";
+                slot.LanCapNhat = now;
+            }
+            _logger.LogWarning("Device {DeviceId} OFFLINE LWT trigger. Marked row {Row} slots as UNKNOWN.", dev.MaThietBi, targetRow);
+        }
+
+        db.NhatKyHeThongs.Add(new NhatKyHeThong
+        {
+            LoaiSuKien = "DEVICE_OFFLINE_LWT",
+            NguonSuKien = "ESP32",
+            MucDo = "ERROR",
+            NoiDung = $"Mất kết nối thiết bị {dev.MaThietBi} (LWT OFFLINE). {(targetRow != null ? $"Các ô đỗ hàng {targetRow} đã chuyển sang UNKNOWN." : "Thiết bị cổng đã ngắt kết nối.")}"
+        });
+
+        await db.SaveChangesAsync();
+
+        string prefix = _settings.TopicPrefix.TrimEnd('/');
+        await PublishAsync($"{prefix}/alert", $"{{\"source\":\"BACKEND\",\"event\":\"DEVICE_OFFLINE\",\"deviceId\":\"{dev.MaThietBi}\",\"message\":\"LWT trigger: Device {dev.MaThietBi} disconnected\"}}");
+
+        var notifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
+        if (notifier != null)
+        {
+            await notifier.NotifyAlertAsync("DEVICE_OFFLINE", $"Thiết bị {dev.MaThietBi} mất kết nối (LWT)");
+            await notifier.NotifyDeviceChangedAsync(dev.MaThietBi, "OFFLINE", now);
+            await notifier.NotifySlotsReloadAsync();
         }
     }
 
@@ -915,7 +1126,7 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
         }
 
         // Khôi phục RAM readings và tính toán lại OVERLAP, sau đó đẩy summary
-        await RestoreAndRecalculateOverlapFromDbAsync(db, this, finalNotifier, _settings.TopicPrefix);
+        await RestoreAndRecalculateOverlapFromDbAsync(db, this, finalNotifier, _settings.TopicPrefix, _policyOptions?.CurrentValue.SensorMode ?? "Overhead");
         await PublishSummaryAsync(db);
     }
 

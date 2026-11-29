@@ -20,8 +20,18 @@ string jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "SmartParking.Api";
 string jwtAudience = builder.Configuration["Jwt:Audience"] ?? "SmartParking.Dashboard";
 
 // 2. Controllers & SignalR
-builder.Services.AddControllers();
-builder.Services.AddSignalR();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
+        options.JsonSerializerOptions.Converters.Add(new NullableUtcDateTimeJsonConverter());
+    });
+builder.Services.AddSignalR()
+    .AddJsonProtocol(options =>
+    {
+        options.PayloadSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
+        options.PayloadSerializerOptions.Converters.Add(new NullableUtcDateTimeJsonConverter());
+    });
 
 // 3. TimeProvider voi TimeScale & Time Travel
 builder.Services.AddSingleton<ScaledTimeProvider>();
@@ -104,6 +114,47 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+
+// Global Exception Handler - trả về JSON dễ hiểu thay vì 500 trắng
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Exception ex)
+    {
+        var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("GlobalExceptionHandler");
+        logger.LogError(ex, "Unhandled exception while processing {Method} {Path}", context.Request.Method, context.Request.Path);
+
+        if (!context.Response.HasStarted)
+        {
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            context.Response.ContentType = "application/json; charset=utf-8";
+            var errorResponse = new
+            {
+                success = false,
+                statusCode = 500,
+                error = "Internal Server Error",
+                message = ex.Message,
+                path = context.Request.Path.Value,
+                timestamp = DateTime.UtcNow
+            };
+            await context.Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(errorResponse));
+        }
+    }
+});
+
+// Kiểm tra schema CSDL so với models khi khởi động
+using (var startupScope = app.Services.CreateScope())
+{
+    var startupDb = startupScope.ServiceProvider.GetRequiredService<SmartParkingDbContext>();
+    var startupLogger = startupScope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    if (startupDb.Database.IsSqlServer())
+    {
+        DatabaseSchemaValidator.ValidateSqlServer(startupDb, startupLogger);
+    }
+}
 
 if (app.Environment.IsDevelopment())
 {

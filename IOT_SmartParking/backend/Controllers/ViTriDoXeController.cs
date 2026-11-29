@@ -113,7 +113,8 @@ public class ViTriDoXeController : ControllerBase
                 maDon = linkedBooking?.MaDon,
                 trangThaiDon = linkedBooking?.DonDatCho?.TrangThai,
                 thoiGianHenT = linkedBooking?.DonDatCho?.ThoiGianHenT,
-                thoiGianKetThuc = linkedBooking?.DonDatCho?.ThoiGianKetThucDuKien
+                thoiGianKetThuc = linkedBooking?.DonDatCho?.ThoiGianKetThucDuKien,
+                serverNow = targetTime
             };
         });
 

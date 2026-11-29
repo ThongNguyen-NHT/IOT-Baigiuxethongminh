@@ -364,6 +364,20 @@
     .btn-open:hover { background: #059669; }
     .btn-close { background: #ef4444; color: white; }
     .btn-close:hover { background: #dc2626; }
+    .btn-action:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .barrier-badge {
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      display: inline-block;
+    }
+    .badge-open { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
+    .badge-close { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
+    .badge-hold { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
 
     /* TABLE */
     .table-responsive {
@@ -446,6 +460,22 @@
   </style>
 </head>
 <body>
+  <!-- THANH THỜI GIAN HỆ THỐNG TOÀN CỤC (GROUP E) -->
+  <div style="background:#0f172a;color:#94a3b8;font-size:0.8rem;padding:6px 20px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:999;border-bottom:1px solid #1e293b;">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span>🕒 Giờ hệ thống (UTC+7):</span>
+      <span id="globalSystemClock" style="color:#38bdf8;font-family:monospace;font-weight:700;font-size:0.9rem;">--:--:--</span>
+      <span id="globalTimeWarpBadge" style="background:#78350f;color:#fef08a;border:1px solid #ca8a04;padding:2px 8px;border-radius:99px;font-size:0.75rem;font-weight:600;display:none;">⚡ Đang tua thời gian</span>
+      <button id="globalBtnResetClock" onclick="resetSystemClock()" style="background:#334155;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:2px 8px;font-size:0.75rem;cursor:pointer;display:none;">↺ Đặt lại đồng hồ thật</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <span id="globalDemoModeBadge" style="font-size:0.75rem;color:#94a3b8;">Đang tải...</span>
+      <span style="color:#64748b;">|</span>
+      <span>Tài khoản: <b style="color:#f8fafc;" id="topNavUser">admin (Admin)</b></span>
+      <button onclick="openChangePasswordModal()" style="background:#334155;color:#e2e8f0;border:none;padding:4px 8px;border-radius:4px;font-size:0.75rem;cursor:pointer;">🔑 Đổi mật khẩu</button>
+      <button onclick="logout()" style="background:#ef4444;color:white;border:none;padding:4px 10px;border-radius:4px;font-size:0.75rem;cursor:pointer;font-weight:600;">Đăng xuất</button>
+    </div>
+  </div>
   <div class="admin-shell">
     <!-- Top Nav -->
     <header class="top-nav">
@@ -548,11 +578,12 @@
         <div class="legend-item"><div class="legend-box" style="background:var(--color-booked-future);"></div> BOOKED_FUTURE: Đã đặt trước</div>
         <div class="legend-item"><div class="legend-box" style="background:var(--color-guiding);"></div> GUIDING: Đang dẫn đường</div>
         <div class="legend-item"><div class="legend-box" style="background:var(--color-occupied);"></div> OCCUPIED: Đang đỗ xe</div>
-        <div class="legend-item"><div class="legend-box" style="background:var(--color-overlap);border:1px dashed red;"></div> OVERLAP: Đỗ lấn vạch</div>
+        <div class="legend-item"><div class="legend-box" style="background:var(--color-overlap);border:1px dashed red;"></div> OVERLAP: &#272;&#7895; l&#7845;n (ch&#7881; Horizontal)</div>
         <div class="legend-item"><div class="legend-box" style="background:var(--color-unknown);"></div> UNKNOWN: Mất kết nối (LWT)</div>
         <div class="legend-item"><div class="legend-box" style="background:var(--color-maintenance);"></div> MAINTENANCE: Bảo trì</div>
       </div>
 
+      <div id="sensorMeasurementHint" style="margin:8px 0;color:#64748b;font-size:.82rem;">Hàng E: khoảng cách từ cảm biến xuống; chiều cao vật = SensorHeightCm - distanceCm.</div>
       <!-- Grid sơ đồ -->
       <div class="grid-container" id="slotsGrid">
         <!-- Javascript renders rows A, B, C, D, E -->
@@ -578,20 +609,41 @@
     <div class="controls-split" style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px;">
       <!-- Điều khiển barie -->
       <section class="section-card" style="margin-bottom:0;">
-        <h3 class="section-title" style="margin-bottom:14px;">🚧 Điều Khiển Barie Cổng Thủ Công</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <h3 class="section-title" style="margin:0;">🚧 Điều Khiển Barie Cổng Thủ Công</h3>
+          <button class="btn-action" style="background:#e2e8f0;color:#334155;padding:4px 10px;font-size:0.8rem;border:none;flex:none;" onclick="loadBarrierStatus()">
+            🔄 Làm mới
+          </button>
+        </div>
         <div class="controls-grid">
-          <div class="control-box">
-            <h4>Cổng VÀO (Gate IN)</h4>
+          <div class="control-box" id="gateInControlBox">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <h4 style="margin:0;">Cổng VÀO (Gate IN)</h4>
+              <span id="barrierStatusIn" class="barrier-badge badge-close">Đang Đóng (CLOSE)</span>
+            </div>
             <div class="btn-group">
-              <button class="btn-action btn-open" onclick="controlBarrier('IN', 'OPEN')">Mở Barie Vào</button>
-              <button class="btn-action btn-close" onclick="controlBarrier('IN', 'CLOSE')">Đóng Barie Vào</button>
+              <button id="btnInOpen" class="btn-action btn-open" onclick="controlBarrier('IN', 'OPEN')">Mở Vào</button>
+              <button id="btnInClose" class="btn-action btn-close" onclick="controlBarrier('IN', 'CLOSE')">Đóng Vào</button>
+              <button id="btnInHold" class="btn-action" style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;" onclick="controlBarrier('IN', 'HOLD')">Giữ Cổng</button>
+            </div>
+            <div style="margin-top:12px;padding-top:8px;border-top:1px dashed #cbd5e1;font-size:0.8rem;color:#64748b;line-height:1.4;">
+              <div>Lệnh cuối: <b id="barrierLastCmdIn" style="color:#0f172a;">---</b> (<span id="barrierLastTimeIn">---</span>)</div>
+              <div id="barrierFeedbackIn" style="margin-top:4px;font-size:0.78rem;font-weight:600;min-height:18px;"></div>
             </div>
           </div>
-          <div class="control-box">
-            <h4>Cổng RA (Gate OUT)</h4>
+          <div class="control-box" id="gateOutControlBox">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <h4 style="margin:0;">Cổng RA (Gate OUT)</h4>
+              <span id="barrierStatusOut" class="barrier-badge badge-close">Đang Đóng (CLOSE)</span>
+            </div>
             <div class="btn-group">
-              <button class="btn-action btn-open" onclick="controlBarrier('OUT', 'OPEN')">Mở Barie Ra</button>
-              <button class="btn-action btn-close" onclick="controlBarrier('OUT', 'CLOSE')">Đóng Barie Ra</button>
+              <button id="btnOutOpen" class="btn-action btn-open" onclick="controlBarrier('OUT', 'OPEN')">Mở Ra</button>
+              <button id="btnOutClose" class="btn-action btn-close" onclick="controlBarrier('OUT', 'CLOSE')">Đóng Ra</button>
+              <button id="btnOutHold" class="btn-action" style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;" onclick="controlBarrier('OUT', 'HOLD')">Giữ Cổng</button>
+            </div>
+            <div style="margin-top:12px;padding-top:8px;border-top:1px dashed #cbd5e1;font-size:0.8rem;color:#64748b;line-height:1.4;">
+              <div>Lệnh cuối: <b id="barrierLastCmdOut" style="color:#0f172a;">---</b> (<span id="barrierLastTimeOut">---</span>)</div>
+              <div id="barrierFeedbackOut" style="margin-top:4px;font-size:0.78rem;font-weight:600;min-height:18px;"></div>
             </div>
           </div>
         </div>
@@ -599,9 +651,19 @@
 
       <!-- Cảnh báo & Alert -->
       <section class="section-card" style="margin-bottom:0;">
-        <h3 class="section-title" style="margin-bottom:14px;">🔔 Cảnh Báo Thời Gian Thực (Alerts)</h3>
-        <div id="alertBox" style="min-height:110px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;overflow-y:auto;max-height:150px;">
-          <div style="color:#64748b;font-size:0.85rem;text-align:center;padding:15px;">Chưa có cảnh báo bất thường mới nào.</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <h3 class="section-title" style="margin:0;">🔔 Cảnh Báo Thời Gian Thực (Alerts)</h3>
+          <div style="display:flex;gap:6px;">
+            <button class="btn-action" style="background:#e2e8f0;color:#334155;padding:4px 8px;font-size:0.8rem;border:none;flex:none;" onclick="loadAlerts()">
+              🔄 Tải lại
+            </button>
+            <button class="btn-action" style="background:#f1f5f9;color:#64748b;padding:4px 8px;font-size:0.8rem;border:1px solid #cbd5e1;cursor:pointer;flex:none;" onclick="clearAlertsList()">
+              🗑️ Xóa danh sách
+            </button>
+          </div>
+        </div>
+        <div id="alertBox" style="min-height:110px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;overflow-y:auto;max-height:180px;">
+          <div style="color:#64748b;font-size:0.85rem;text-align:center;padding:15px;">Đang tải danh sách cảnh báo...</div>
         </div>
       </section>
     </div>
@@ -645,6 +707,47 @@
           </thead>
           <tbody id="bookingsTableBody">
             <tr><td colspan="8" style="text-align:center;color:#94a3b8;">Đang tải dữ liệu đơn...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Quản Lý Người Dùng & Phân Quyền (Admin Only) -->
+    <section class="section-card">
+      <div class="section-header">
+        <h2 class="section-title">👥 Quản Lý Tài Khoản & Phân Quyền</h2>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <select id="userRoleFilter" class="input-filter" onchange="loadUsers()">
+            <option value="ALL">Tất cả vai trò</option>
+            <option value="Admin">Quản trị viên (Admin)</option>
+            <option value="Staff">Nhân viên trực bãi (Staff)</option>
+            <option value="Customer">Khách hàng (Customer)</option>
+          </select>
+          <input type="text" id="userSearchInput" placeholder="Tìm tên đăng nhập, họ tên, SĐT..." style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:0.85rem;min-width:180px;" onkeyup="if(event.key==='Enter') loadUsers()">
+          <button class="btn-action" style="background:#1769e0;color:white;padding:6px 12px;" onclick="openCreateUserModal()">
+            ➕ Thêm tài khoản
+          </button>
+          <button class="btn-action" style="background:#e2e8f0;color:#334155;padding:6px 12px;" onclick="loadUsers()">
+            🔄 Làm mới
+          </button>
+        </div>
+      </div>
+      <div class="table-responsive" style="max-height:320px;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:50px;">ID</th>
+              <th style="width:130px;">Tên đăng nhập</th>
+              <th>Họ và tên</th>
+              <th style="width:110px;">Vai trò</th>
+              <th style="width:120px;">Số ĐT</th>
+              <th style="width:80px;">Đơn đặt</th>
+              <th style="width:110px;">Trạng thái</th>
+              <th style="width:170px;">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="usersTableBody">
+            <tr><td colspan="8" style="text-align:center;color:#94a3b8;">Đang tải danh sách người dùng...</td></tr>
           </tbody>
         </table>
       </div>
@@ -703,8 +806,211 @@
     </div>
   </div>
 
+  <!-- Modal Thêm Tài Khoản Mới (Admin) -->
+  <div id="createUserModal" class="modal-backdrop" onclick="closeCreateUserModal(event)">
+    <div class="modal-content" onclick="event.stopPropagation()" style="max-width:440px;">
+      <h3 style="margin-top:0;color:#0f172a;">➕ Thêm Tài Khoản Mới</h3>
+      <form onsubmit="submitCreateUser(event)">
+        <div style="margin-bottom:12px;">
+          <label style="display:block;font-size:0.85rem;font-weight:600;margin-bottom:4px;">Tên đăng nhập <span style="color:red;">*</span></label>
+          <input type="text" id="newUsername" required minlength="3" maxlength="50" style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+        </div>
+        <div style="margin-bottom:12px;">
+          <label style="display:block;font-size:0.85rem;font-weight:600;margin-bottom:4px;">Mật khẩu khởi tạo <span style="color:red;">*</span></label>
+          <input type="password" id="newPassword" required minlength="6" style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+        </div>
+        <div style="margin-bottom:12px;">
+          <label style="display:block;font-size:0.85rem;font-weight:600;margin-bottom:4px;">Họ và tên <span style="color:red;">*</span></label>
+          <input type="text" id="newFullName" required maxlength="100" style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+        </div>
+        <div style="margin-bottom:12px;">
+          <label style="display:block;font-size:0.85rem;font-weight:600;margin-bottom:4px;">Vai trò hệ thống <span style="color:red;">*</span></label>
+          <select id="newRole" style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+            <option value="Staff">Nhân viên trực bãi (Staff)</option>
+            <option value="Admin">Quản trị viên (Admin)</option>
+            <option value="Customer">Khách hàng (Customer)</option>
+          </select>
+        </div>
+        <div style="margin-bottom:12px;">
+          <label style="display:block;font-size:0.85rem;font-weight:600;margin-bottom:4px;">Số điện thoại</label>
+          <input type="tel" id="newPhone" maxlength="15" style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+        </div>
+        <div style="margin-bottom:16px;">
+          <label style="display:block;font-size:0.85rem;font-weight:600;margin-bottom:4px;">Email</label>
+          <input type="email" id="newEmail" maxlength="100" style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+        </div>
+        <div id="createUserMsg" style="display:none;padding:8px;border-radius:6px;font-size:0.85rem;margin-bottom:12px;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn-action" style="background:#e2e8f0;color:#334155;" onclick="closeCreateUserModal()">Hủy</button>
+          <button type="submit" class="btn-action" style="background:#1769e0;color:white;" id="btnSubmitCreateUser">Tạo Tài Khoản</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Đặt Lại Mật Khẩu Cho User (Admin) -->
+  <div id="resetPasswordModal" class="modal-backdrop" onclick="closeResetPasswordModal(event)">
+    <div class="modal-content" onclick="event.stopPropagation()" style="max-width:380px;">
+      <h3 style="margin-top:0;color:#0f172a;">🔑 Đặt Lại Mật Khẩu</h3>
+      <p style="font-size:0.9rem;color:#475569;">Đặt lại mật khẩu cho tài khoản: <b id="resetTargetUsername" style="color:#0f172a;">---</b></p>
+      <form onsubmit="submitResetPassword(event)">
+        <input type="hidden" id="resetTargetUserId">
+        <div style="margin-bottom:14px;">
+          <label style="display:block;font-size:0.85rem;font-weight:600;margin-bottom:4px;">Mật khẩu mới <span style="color:red;">*</span></label>
+          <input type="password" id="resetNewPassword" required minlength="6" placeholder="Tối thiểu 6 ký tự..." style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+        </div>
+        <div id="resetPasswordMsg" style="display:none;padding:8px;border-radius:6px;font-size:0.85rem;margin-bottom:12px;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn-action" style="background:#e2e8f0;color:#334155;" onclick="closeResetPasswordModal()">Hủy</button>
+          <button type="submit" class="btn-action" style="background:#dc2626;color:white;" id="btnSubmitResetPass">Xác Nhận Đặt Lại</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Đổi Mật Khẩu Của Chính Mình -->
+  <div id="changeMyPasswordModal" class="modal-backdrop" onclick="closeChangePasswordModal(event)">
+    <div class="modal-content" onclick="event.stopPropagation()" style="max-width:380px;">
+      <h3 style="margin-top:0;color:#0f172a;">🔑 Đổi Mật Khẩu Quản Trị</h3>
+      <form onsubmit="submitChangePassword(event)">
+        <div style="margin-bottom:12px;">
+          <label style="display:block;font-size:0.85rem;font-weight:600;margin-bottom:4px;">Mật khẩu hiện tại <span style="color:red;">*</span></label>
+          <input type="password" id="myOldPassword" required style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+        </div>
+        <div style="margin-bottom:12px;">
+          <label style="display:block;font-size:0.85rem;font-weight:600;margin-bottom:4px;">Mật khẩu mới <span style="color:red;">*</span></label>
+          <input type="password" id="myNewPassword" required minlength="6" style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+        </div>
+        <div style="margin-bottom:14px;">
+          <label style="display:block;font-size:0.85rem;font-weight:600;margin-bottom:4px;">Xác nhận mật khẩu mới <span style="color:red;">*</span></label>
+          <input type="password" id="myConfirmNewPassword" required minlength="6" style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+        </div>
+        <div id="changeMyPasswordMsg" style="display:none;padding:8px;border-radius:6px;font-size:0.85rem;margin-bottom:12px;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn-action" style="background:#e2e8f0;color:#334155;" onclick="closeChangePasswordModal()">Hủy</button>
+          <button type="submit" class="btn-action" style="background:#16a34a;color:white;" id="btnSubmitChangeMyPass">Cập Nhật</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script>
     let slotsData = [];
+    let sensorConfig = { sensorMode: 'Overhead', sensorHeightCm: 250 };
+
+    // === XÁC THỰC VÀ QUẢN LÝ TOKEN ===
+    let currentToken = localStorage.getItem('smartParkingToken');
+    let currentUser = JSON.parse(localStorage.getItem('smartParkingUser') || '{"username":"admin","role":"Admin"}');
+
+    async function authFetch(url, options = {}) {
+      options.headers = options.headers || {};
+      if (currentToken) {
+        options.headers['Authorization'] = 'Bearer ' + currentToken;
+      }
+      const res = await fetch(url, options);
+      if (res.status === 401 || res.status === 403) {
+        const err = new Error('UNAUTHORIZED');
+        err.status = res.status;
+        throw err;
+      }
+      return res;
+    }
+
+    function renderAuthError(container, message = "Phiên làm việc đã hết hạn hoặc chưa đăng nhập (HTTP 401 Unauthorized).") {
+      if (typeof container === 'string') container = document.getElementById(container);
+      if (!container) return;
+      container.innerHTML = `
+        <div class="auth-error-banner" style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:12px 16px;color:#991b1b;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:1.2rem;">⚠️</span>
+            <span><b>Lỗi xác thực:</b> ${message}</span>
+          </div>
+          <button onclick="window.location.href='index.html'" style="background:#dc2626;color:#ffffff;border:none;padding:6px 14px;border-radius:6px;font-weight:600;cursor:pointer;white-space:nowrap;">
+            🔑 Đăng nhập lại
+          </button>
+        </div>
+      `;
+    }
+
+    // === CHUẨN HÓA MÚI GIỜ & ĐỒNG BỘ ĐỒNG HỒ SERVER ===
+    let serverTimeOffsetMs = 0;
+    let serverTimeScale = 1.0;
+    let lastSyncLocalMs = Date.now();
+    let lastSyncServerMs = Date.now();
+
+    function parseDateUtc(dateInput) {
+      if (!dateInput) return null;
+      if (dateInput instanceof Date) return isNaN(dateInput.getTime()) ? null : dateInput;
+      let str = String(dateInput).trim();
+      if (!str) return null;
+      if (!str.endsWith('Z') && !str.includes('+') && !/-\d\d:\d\d$/.test(str)) {
+        str += 'Z';
+      }
+      const d = new Date(str);
+      return isNaN(d.getTime()) ? null : d;
+    }
+
+    function syncServerTime(serverNowInput, timeScale = null) {
+      const serverDate = parseDateUtc(serverNowInput);
+      if (!serverDate) return;
+      const nowClient = Date.now();
+      serverTimeOffsetMs = serverDate.getTime() - nowClient;
+      lastSyncLocalMs = nowClient;
+      lastSyncServerMs = serverDate.getTime();
+      if (timeScale !== null && !isNaN(timeScale) && Number(timeScale) > 0) {
+        serverTimeScale = Number(timeScale);
+      }
+    }
+
+    function getCurrentServerTimeMs() {
+      const elapsedClient = Date.now() - lastSyncLocalMs;
+      return lastSyncServerMs + elapsedClient * serverTimeScale;
+    }
+
+    async function fetchServerTime() {
+      try {
+        const res = await fetch('/api/system/time');
+        if (res.ok) {
+          const data = await res.json();
+          syncServerTime(data.serverNow || data.serverNowUtc, data.timeScale);
+
+          const demoBadge = document.getElementById('globalDemoModeBadge');
+          const resetClockBtn = document.getElementById('globalBtnResetClock');
+          const warpBadge = document.getElementById('globalTimeWarpBadge');
+
+          if (demoBadge) {
+            demoBadge.innerHTML = data.demoMode
+              ? '<span style="color:#38bdf8;">● Chế độ Demo</span>'
+              : '<span style="color:#10b981;">● Chế độ Chuẩn (Production)</span>';
+          }
+          if (resetClockBtn) {
+            resetClockBtn.style.display = data.demoMode ? 'inline-block' : 'none';
+          }
+          if (warpBadge) {
+            if (data.timeScale && data.timeScale !== 1.0) {
+              warpBadge.textContent = `⚡ Đang tua x${data.timeScale}`;
+              warpBadge.style.display = 'inline-block';
+            } else if (data.offsetMinutes && Math.abs(data.offsetMinutes) > 0.5) {
+              warpBadge.textContent = `⚡ Lệch ${Math.round(data.offsetMinutes)}p`;
+              warpBadge.style.display = 'inline-block';
+            } else {
+              warpBadge.style.display = 'none';
+            }
+          }
+        }
+      } catch (e) { }
+    }
+    setInterval(fetchServerTime, 30000);
+
+    async function resetSystemClock() {
+      try {
+        await fetch('/api/demo/reset-clock', { method: 'POST' });
+        await fetchServerTime();
+        alert('Đã đặt lại đồng hồ hệ thống về thời gian thực!');
+      } catch (e) {
+        alert('Lỗi đặt lại đồng hồ: ' + e.message);
+      }
+    }
 
     function logout() {
       localStorage.clear();
@@ -740,6 +1046,7 @@
     connection.onreconnected(async (connectionId) => {
       console.log("SignalR đã kết nối lại:", connectionId);
       updateSignalRBadge('connected');
+      fetchServerTime();
       await syncAllData();
     });
 
@@ -758,6 +1065,9 @@
     });
 
     connection.on("TimeUpdated", (timeDto) => {
+      if (timeDto && (timeDto.utc || timeDto.serverNow)) {
+        syncServerTime(timeDto.utc || timeDto.serverNow, timeDto.timeScale);
+      }
       document.getElementById('adminClock').textContent = timeDto.display;
     });
 
@@ -767,6 +1077,16 @@
 
     connection.on("Alert", (alert) => {
       addAlert(alert);
+    });
+
+    connection.on("DeviceUpdated", (device) => {
+      console.log("DeviceUpdated received:", device);
+      loadDevices();
+    });
+
+    connection.on("BarrierUpdated", (data) => {
+      console.log("BarrierUpdated received:", data);
+      updateBarrierUi(data.gate, data.state, data.lastCmd || data.state, new Date());
     });
 
     async function startSignalR() {
@@ -782,11 +1102,14 @@
     // Đồng bộ lại toàn bộ dữ liệu hệ thống
     async function syncAllData() {
       try {
-        await Promise.all([
+        await Promise.allSettled([
           loadSlots(),
           loadBookings(),
+          loadUsers(),
           loadLogs(),
           loadDevices(),
+          loadAlerts(),
+          loadBarrierStatus(),
           loadRevenueChart(),
           loadOccupancyChart(),
           loadOrderStatusChart()
@@ -820,7 +1143,7 @@
 
         const label = document.createElement('div');
         label.className = 'row-label' + (r === 'E' ? ' real-row' : '');
-        label.innerHTML = `<strong>Hàng ${r}</strong><div style="font-size:0.65rem;font-weight:400;">${r === 'E' ? 'HC-SR04 Thật' : 'Ô ảo A-D'}</div>`;
+        label.innerHTML = `<strong>Hàng ${r}</strong><div style="font-size:0.65rem;font-weight:400;">${r === 'E' ? `HC-SR04 • ${sensorConfig.sensorMode === 'Overhead' ? 'Khoảng cách từ cảm biến xuống' : 'Khoảng cách tới vật'}` : 'Ô ảo A-D'}</div>`;
         rowWrapper.appendChild(label);
 
         for (let c = 1; c <= 8; c++) {
@@ -828,7 +1151,7 @@
           const s = slots.find(x => x.maViTri === slotId) || {
             maViTri: slotId,
             trangThai: 'FREE',
-            khoangCachCm: 200
+            khoangCachCm: sensorConfig.sensorMode === 'Overhead' ? sensorConfig.sensorHeightCm : 200
           };
 
           const cell = document.createElement('div');
@@ -838,7 +1161,7 @@
           cell.innerHTML = `
             <div class="slot-id">${s.maViTri}</div>
             <div class="slot-status">${s.trangThai}</div>
-            <div class="slot-distance">${r === 'E' ? `${s.khoangCachCm ?? 200}cm` : (s.bienSo || '---')}</div>
+            <div class="slot-distance">${r === 'E' ? `${s.khoangCachCm ?? sensorConfig.sensorHeightCm}cm${sensorConfig.sensorMode === 'Overhead' ? ` • cao ${(sensorConfig.sensorHeightCm - Number(s.khoangCachCm ?? sensorConfig.sensorHeightCm)).toFixed(1)}cm` : ''}` : (s.bienSo || '---')}</div>
           `;
           rowWrapper.appendChild(cell);
         }
@@ -878,7 +1201,7 @@
       document.getElementById('modalSlotBody').innerHTML = `
         <p>• Trạng thái: <b style="color:var(--color-${s.trangThai.toLowerCase()});">${s.trangThai}</b></p>
         <p>• Khoảng cách cảm biến: <b>${s.khoangCachCm ?? 200} cm</b></p>
-        <p>• Cập nhật lần cuối: <b>${s.lanCapNhat ? new Date(s.lanCapNhat).toLocaleTimeString('vi-VN') : '---'}</b></p>
+        <p>• Cập nhật lần cuối: <b>${s.lanCapNhat ? (parseDateUtc(s.lanCapNhat)?.toLocaleTimeString('vi-VN') || '---') : '---'}</b></p>
         ${bookingHtml}
       `;
       document.getElementById('slotModal').style.display = 'grid';
@@ -891,9 +1214,13 @@
     // Tải thông tin 6 board vi điều khiển
     async function loadDevices() {
       const container = document.getElementById('devicesGrid');
+      if (!container) return;
       try {
-        const res = await fetch('/api/devices');
-        if (!res.ok) return;
+        const res = await authFetch('/api/devices');
+        if (!res.ok) {
+          container.innerHTML = `<div style="color:#ef4444;background:#fee2e2;padding:12px;border-radius:8px;border:1px solid #fca5a5;">Lỗi khi tải thiết bị: HTTP ${res.status}</div>`;
+          return;
+        }
         const devices = await res.json();
 
         if (!devices || devices.length === 0) {
@@ -903,26 +1230,36 @@
 
         container.innerHTML = devices.map(d => {
           const isOnline = d.trangThai === 'ONLINE';
-          const updateTime = d.lanCapNhat ? new Date(d.lanCapNhat).toLocaleTimeString('vi-VN') : '---';
+          const updateDate = d.lanCapNhat ? parseDateUtc(d.lanCapNhat) : null;
+          const updateTime = updateDate ? `${updateDate.toLocaleTimeString('vi-VN')} ${updateDate.toLocaleDateString('vi-VN')}` : '---';
+          const roleLabel = d.loai === 'GATE' ? 'Cổng kiểm soát (Gate)' : `Hàng đỗ xe (Row ${d.hangO || ''})`;
+          const assignedSlots = d.cacOPhuTrach || d.cacOPHuTrach || '---';
+
           return `
-            <div class="device-card">
-              <div class="device-card-header">
-                <span class="device-name">${d.maThietBi}</span>
+            <div class="device-card" style="border-left: 4px solid ${isOnline ? '#10b981' : '#ef4444'};">
+              <div class="device-card-header" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <span class="device-name" style="font-weight:700;font-size:0.95rem;">${d.maThietBi}</span>
                 <span class="${isOnline ? 'badge-status-online' : 'badge-status-offline'}">
                   ${isOnline ? '● ONLINE' : '○ OFFLINE'}
                 </span>
               </div>
-              <div class="device-meta">
-                <div><b>Vai trò:</b> ${d.loai}</div>
-                <div><b>Phụ trách:</b> ${d.cacOPHuTrach}</div>
+              <div class="device-meta" style="font-size:0.8rem;color:#475569;line-height:1.5;">
+                <div><b>Vai trò:</b> <span style="color:#0f172a;font-weight:600;">${roleLabel}</span></div>
+                <div><b>Phụ trách:</b> ${assignedSlots}</div>
                 <div><b>Đoạn LED:</b> Offset ${d.pixelOffset}, Count ${d.pixelCount}</div>
-                <div style="font-size:0.75rem;color:#64748b;margin-top:4px;">Cập nhật: ${updateTime}</div>
+                <div style="font-size:0.75rem;color:#64748b;margin-top:6px;border-top:1px dashed #e2e8f0;padding-top:4px;">
+                  🕒 Lần cập nhật cuối: <b>${updateTime}</b>
+                </div>
               </div>
             </div>
           `;
         }).join('');
       } catch (e) {
-        container.innerHTML = '<div style="color:#ef4444;padding:12px;">Lỗi khi tải trạng thái thiết bị.</div>';
+        if (e.status === 401 || e.status === 403 || e.message === 'UNAUTHORIZED') {
+          renderAuthError(container, "Phiên làm việc đã hết hạn hoặc bạn không có quyền Admin/Staff (HTTP 401/403).");
+        } else {
+          container.innerHTML = `<div style="color:#ef4444;background:#fee2e2;padding:12px;border-radius:8px;border:1px solid #fca5a5;">Lỗi tải danh sách thiết bị: ${e.message}</div>`;
+        }
       }
     }
 
@@ -1173,72 +1510,226 @@
       window.location.href = '/api/thong-ke/xuat-csv-doanh-thu';
     }
 
-    // Điều khiển barie
+    // === ĐIỀU KHIỂN & TRẠNG THÁI BARIE ===
+    function updateBarrierUi(gate, state, lastCmd, timestamp) {
+      const isGateIn = (gate || '').toUpperCase() === 'IN';
+      const statusEl = document.getElementById(isGateIn ? 'barrierStatusIn' : 'barrierStatusOut');
+      const cmdEl = document.getElementById(isGateIn ? 'barrierLastCmdIn' : 'barrierLastCmdOut');
+      const timeEl = document.getElementById(isGateIn ? 'barrierLastTimeIn' : 'barrierLastTimeOut');
+
+      if (!statusEl) return;
+
+      const upperState = (state || 'CLOSE').toUpperCase();
+      statusEl.className = 'barrier-badge';
+      if (upperState === 'OPEN') {
+        statusEl.classList.add('badge-open');
+        statusEl.textContent = 'Đang Mở (OPEN)';
+      } else if (upperState === 'HOLD') {
+        statusEl.classList.add('badge-hold');
+        statusEl.textContent = 'Tạm Giữ (HOLD)';
+      } else {
+        statusEl.classList.add('badge-close');
+        statusEl.textContent = 'Đang Đóng (CLOSE)';
+      }
+
+      if (cmdEl && lastCmd) cmdEl.textContent = lastCmd;
+      if (timeEl && timestamp) {
+        const d = timestamp instanceof Date ? timestamp : parseDateUtc(timestamp);
+        timeEl.textContent = d ? d.toLocaleTimeString('vi-VN') : '---';
+      }
+    }
+
+    async function loadBarrierStatus() {
+      try {
+        const res = await fetch('/api/gate/barrier/status');
+        if (res.ok) {
+          const data = await res.json();
+          if (data.gateIn) {
+            updateBarrierUi('IN', data.gateIn.state, data.gateIn.lastCmd, data.gateIn.timestamp);
+          }
+          if (data.gateOut) {
+            updateBarrierUi('OUT', data.gateOut.state, data.gateOut.lastCmd, data.gateOut.timestamp);
+          }
+        }
+      } catch (e) {
+        console.error("Lỗi tải trạng thái barie:", e);
+      }
+    }
+
     async function controlBarrier(gate, action) {
       if (!confirm(`Bạn có chắc chắn muốn phát lệnh ${action} barie cổng ${gate}?`)) return;
 
+      const isGateIn = gate.toUpperCase() === 'IN';
+      const feedbackEl = document.getElementById(isGateIn ? 'barrierFeedbackIn' : 'barrierFeedbackOut');
+      const btnOpen = document.getElementById(isGateIn ? 'btnInOpen' : 'btnOutOpen');
+      const btnClose = document.getElementById(isGateIn ? 'btnInClose' : 'btnOutClose');
+      const btnHold = document.getElementById(isGateIn ? 'btnInHold' : 'btnOutHold');
+
+      // Vô hiệu hóa nút trong lúc gửi
+      if (btnOpen) btnOpen.disabled = true;
+      if (btnClose) btnClose.disabled = true;
+      if (btnHold) btnHold.disabled = true;
+
+      if (feedbackEl) {
+        feedbackEl.style.color = '#3b82f6';
+        feedbackEl.textContent = `⏳ Đang gửi lệnh ${action}...`;
+      }
+
       try {
-        const res = await fetch('/api/gate/barrier/control', {
+        const res = await authFetch('/api/gate/barrier/control', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ gate, action })
         });
         const data = await res.json();
-        alert(data.message || 'Đã gửi lệnh.');
+        if (feedbackEl) {
+          feedbackEl.style.color = '#15803d';
+          feedbackEl.textContent = `✓ ${data.message || 'Lệnh đã được phát thành công.'}`;
+        }
+        updateBarrierUi(gate, action, action, new Date());
       } catch (e) {
-        alert('Lỗi điều khiển barie: ' + e.message);
+        if (feedbackEl) {
+          feedbackEl.style.color = '#dc2626';
+          feedbackEl.textContent = `✗ Lỗi: ${e.message === 'UNAUTHORIZED' ? 'Chưa đăng nhập hoặc phiên hết hạn' : e.message}`;
+        }
+      } finally {
+        if (btnOpen) btnOpen.disabled = false;
+        if (btnClose) btnClose.disabled = false;
+        if (btnHold) btnHold.disabled = false;
       }
     }
 
-    // Tải danh sách đơn đặt chỗ
+    // === QUẢN LÝ CẢNH BÁO (ALERTS) ===
+    async function loadAlerts() {
+      const box = document.getElementById('alertBox');
+      if (!box) return;
+      try {
+        const res = await fetch('/api/system/alerts?limit=20');
+        if (!res.ok) {
+          box.innerHTML = `<div style="color:#ef4444;padding:12px;">Lỗi tải cảnh báo: HTTP ${res.status}</div>`;
+          return;
+        }
+        const alerts = await res.json();
+        if (!alerts || alerts.length === 0) {
+          box.innerHTML = '<div style="color:#64748b;font-size:0.85rem;text-align:center;padding:15px;">Chưa có cảnh báo bất thường nào.</div>';
+          return;
+        }
+        box.innerHTML = alerts.map(a => renderAlertHtml(a)).join('');
+      } catch (e) {
+        box.innerHTML = `<div style="color:#ef4444;padding:10px;">Lỗi tải danh sách cảnh báo: ${e.message}</div>`;
+      }
+    }
+
+    function renderAlertHtml(alert) {
+      const isError = alert.level === 'ERROR' || alert.level === 'CRITICAL';
+      const bg = isError ? '#fef2f2' : '#fffbeb';
+      const border = isError ? '#fecaca' : '#fde68a';
+      const textCol = isError ? '#991b1b' : '#92400e';
+      const badgeBg = isError ? '#fee2e2' : '#fef3c7';
+      const badgeText = isError ? '#dc2626' : '#d97706';
+      const icon = isError ? '🚨' : '⚠️';
+      const timeStr = alert.time || (alert.timestamp ? parseDateUtc(alert.timestamp)?.toLocaleTimeString('vi-VN') : new Date().toLocaleTimeString('vi-VN'));
+
+      return `
+        <div class="alert-item" style="margin-bottom:8px;padding:8px 12px;border-radius:8px;background:${bg};border:1px solid ${border};color:${textCol};font-size:0.85rem;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span>${icon}</span>
+            <span style="font-size:0.75rem;font-weight:700;padding:2px 6px;border-radius:4px;background:${badgeBg};color:${badgeText};">${alert.level || 'WARNING'}</span>
+            <span><b>${alert.alertType || alert.type || 'ALERT'}:</b> ${alert.message || alert.noiDung || ''}</span>
+          </div>
+          <small style="color:${textCol};opacity:0.85;white-space:nowrap;">${timeStr}</small>
+        </div>
+      `;
+    }
+
+    function addAlert(alert) {
+      const box = document.getElementById('alertBox');
+      if (!box) return;
+      if (box.querySelector('div') && box.children.length === 1 && box.innerText.includes('Chưa có cảnh báo')) {
+        box.innerHTML = '';
+      }
+      const div = document.createElement('div');
+      div.innerHTML = renderAlertHtml({
+        alertType: alert.alertType || 'ALERT',
+        message: alert.message || '',
+        level: alert.level || (alert.alertType?.includes('OFFLINE') ? 'ERROR' : 'WARNING'),
+        time: alert.time || new Date().toLocaleTimeString('vi-VN')
+      });
+      box.insertBefore(div.firstElementChild, box.firstChild);
+    }
+
+    function clearAlertsList() {
+      const box = document.getElementById('alertBox');
+      if (!box) return;
+      box.innerHTML = '<div style="color:#64748b;font-size:0.85rem;text-align:center;padding:15px;">Đã xóa danh sách cảnh báo trên giao diện.</div>';
+    }
+
+    // === DANH SÁCH ĐƠN ĐẶT CHỖ ===
     async function loadBookings() {
       const status = document.getElementById('bookingFilter').value;
       const tbody = document.getElementById('bookingsTableBody');
+      if (!tbody) return;
 
       try {
-        const res = await fetch(`/api/bookings/admin/all?status=${status}`);
-        if (!res.ok) return;
+        const res = await authFetch(`/api/bookings/admin/all?status=${status}`);
+        if (!res.ok) {
+          tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#ef4444;">Lỗi tải danh sách: HTTP ${res.status}</td></tr>`;
+          return;
+        }
         const list = await res.json();
 
-        if (list.length === 0) {
+        if (!list || list.length === 0) {
           tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#94a3b8;">Không có đơn hàng nào khớp với điều kiện lọc.</td></tr>';
           return;
         }
 
-        tbody.innerHTML = list.map(b => `
-          <tr>
-            <td><strong>#${b.maDon}</strong></td>
-            <td>${b.khachHang || b.tenDangNhap}</td>
-            <td><span style="background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:6px;font-weight:700;">${b.viTris.join(', ')}</span></td>
-            <td><strong>${b.bienSos.join(', ')}</strong></td>
-            <td>${new Date(b.thoiGianHenT).toLocaleTimeString('vi-VN', {hour:'2-digit', minute:'2-digit'})} ${new Date(b.thoiGianHenT).toLocaleDateString('vi-VN')}</td>
-            <td>${b.tongTien.toLocaleString('vi-VN')} đ</td>
-            <td><code>${b.entryCode || '---'}</code></td>
-            <td><span style="font-size:0.75rem;padding:2px 8px;border-radius:99px;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;font-weight:600;">${b.trangThai}</span></td>
-          </tr>
-        `).join('');
+        tbody.innerHTML = list.map(b => {
+          const henDate = parseDateUtc(b.thoiGianHenT);
+          const henTimeStr = henDate ? `${henDate.toLocaleTimeString('vi-VN', {hour:'2-digit', minute:'2-digit'})} ${henDate.toLocaleDateString('vi-VN')}` : '---';
+          const viTris = (b.viTris || []).join(', ') || '---';
+          const bienSos = (b.bienSos || []).join(', ') || '---';
+          const tongTien = (b.tongTien || 0).toLocaleString('vi-VN') + ' đ';
+
+          return `
+            <tr>
+              <td><strong>#${b.maDon}</strong></td>
+              <td>${b.khachHang || b.tenDangNhap || 'Khách vãng lai'}</td>
+              <td><span style="background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:6px;font-weight:700;">${viTris}</span></td>
+              <td><strong>${bienSos}</strong></td>
+              <td>${henTimeStr}</td>
+              <td>${tongTien}</td>
+              <td><code>${b.entryCode || '---'}</code></td>
+              <td><span style="font-size:0.75rem;padding:2px 8px;border-radius:99px;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;font-weight:600;">${b.trangThai}</span></td>
+            </tr>
+          `;
+        }).join('');
       } catch (e) {
-        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#ef4444;">Lỗi tải danh sách đơn.</td></tr>';
+        if (e.status === 401 || e.status === 403 || e.message === 'UNAUTHORIZED') {
+          tbody.innerHTML = `<tr><td colspan="8"><div class="auth-error-banner" style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:12px;color:#991b1b;display:flex;align-items:center;justify-content:space-between;"><span>⚠️ Phiên làm việc hết hạn hoặc chưa đăng nhập.</span><button onclick="window.location.href='index.html'" style="background:#dc2626;color:white;border:none;padding:5px 12px;border-radius:6px;cursor:pointer;">🔑 Đăng nhập lại</button></div></td></tr>`;
+        } else {
+          tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#ef4444;">Lỗi tải danh sách đơn: ${e.message}</td></tr>`;
+        }
       }
     }
 
-    // Tải danh sách nhật ký hệ thống (hỗ trợ lọc mức độ và thời gian)
+    // === NHẬT KÝ HỆ THỐNG ===
     async function loadLogs() {
       const level = document.getElementById('logLevelFilter').value;
       const fromDate = document.getElementById('logFromDate').value;
       const toDate = document.getElementById('logToDate').value;
       const tbody = document.getElementById('logsTableBody');
+      if (!tbody) return;
 
       try {
         let url = `/api/system/logs?limit=50&level=${encodeURIComponent(level)}`;
         if (fromDate) url += `&fromDate=${encodeURIComponent(fromDate)}`;
         if (toDate) url += `&toDate=${encodeURIComponent(toDate)}`;
 
-        const res = await fetch(url);
+        const res = await authFetch(url);
         if (!res.ok) return;
         const logs = await res.json();
 
-        if (logs.length === 0) {
+        if (!logs || logs.length === 0) {
           tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;">Chưa có nhật ký nào khớp điều kiện lọc.</td></tr>';
           return;
         }
@@ -1252,28 +1743,25 @@
             <td>${l.content}</td>
           </tr>
         `).join('');
-      } catch (e) {}
+      } catch (e) {
+        if (e.status === 401 || e.status === 403 || e.message === 'UNAUTHORIZED') {
+          tbody.innerHTML = `<tr><td colspan="5"><div class="auth-error-banner" style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:12px;color:#991b1b;display:flex;align-items:center;justify-content:space-between;"><span>⚠️ Phiên làm việc hết hạn hoặc chưa đăng nhập.</span><button onclick="window.location.href='index.html'" style="background:#dc2626;color:white;border:none;padding:5px 12px;border-radius:6px;cursor:pointer;">🔑 Đăng nhập lại</button></div></td></tr>`;
+        }
+      }
     }
 
     function prependLog(log) {
       const tbody = document.getElementById('logsTableBody');
+      if (!tbody) return;
       const row = document.createElement('tr');
       row.innerHTML = `
-        <td><small style="color:#64748b;">${log.time}</small></td>
+        <td><small style="color:#64748b;">${log.time || new Date().toLocaleTimeString('vi-VN')}</small></td>
         <td><strong>${log.eventType}</strong></td>
         <td><span style="font-size:0.75rem;padding:2px 6px;border-radius:4px;background:#e2e8f0;">${log.source}</span></td>
         <td><span style="font-size:0.75rem;font-weight:700;color:${log.level==='ERROR'?'#dc2626':log.level==='WARNING'?'#d97706':'#16a34a'}">${log.level}</span></td>
-        <td>${log.message}</td>
+        <td>${log.message || log.content || ''}</td>
       `;
       tbody.insertBefore(row, tbody.firstChild);
-    }
-
-    function addAlert(alert) {
-      const box = document.getElementById('alertBox');
-      const div = document.createElement('div');
-      div.style.cssText = "margin-bottom:8px;padding:8px 12px;border-radius:8px;background:#fef2f2;border:1px solid #fee2e2;color:#b91c1c;font-size:0.85rem;display:flex;justify-content:space-between;";
-      div.innerHTML = `<span>⚠️ <b>${alert.alertType}:</b> ${alert.message}</span> <small style="color:#991b1b;">${alert.time}</small>`;
-      box.insertBefore(div, box.firstChild);
     }
 
     async function clearLogs() {
@@ -1282,14 +1770,269 @@
       document.getElementById('logsTableBody').innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;">Nhật ký đã được xóa rỗng.</td></tr>';
     }
 
+    // === QUẢN LÝ TÀI KHOẢN (USERS) ===
+    async function loadUsers() {
+      const tbody = document.getElementById('usersTableBody');
+      if (!tbody) return;
+      const role = document.getElementById('userRoleFilter')?.value || 'ALL';
+      const search = document.getElementById('userSearchInput')?.value?.trim() || '';
+
+      try {
+        let url = `/api/users?role=${encodeURIComponent(role)}`;
+        if (search) url += `&search=${encodeURIComponent(search)}`;
+
+        const res = await authFetch(url);
+        if (!res.ok) {
+          tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#ef4444;">Lỗi tải người dùng: HTTP ${res.status}</td></tr>`;
+          return;
+        }
+        const users = await res.json();
+        if (!users || users.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#94a3b8;">Không tìm thấy tài khoản nào khớp điều kiện.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = users.map(u => {
+          const isLocked = u.trangThai === 'LOCKED';
+          const roleClass = u.vaiTro === 'Admin' ? 'role-admin' : u.vaiTro === 'Staff' ? 'role-staff' : 'role-customer';
+          return `
+            <tr>
+              <td><strong>#${u.maTaiKhoan}</strong></td>
+              <td><b>${u.tenDangNhap}</b></td>
+              <td>${u.hoTen || '---'}</td>
+              <td><span class="role-badge ${roleClass}">${u.vaiTro}</span></td>
+              <td>${u.soDienThoai || '---'}</td>
+              <td>${u.tongDonDat || 0}</td>
+              <td>
+                <span style="font-weight:700;color:${isLocked ? '#dc2626' : '#16a34a'};">
+                  ${isLocked ? '○ Bị khóa' : '● Hoạt động'}
+                </span>
+              </td>
+              <td>
+                <div style="display:flex;gap:4px;">
+                  <button class="btn-action" style="padding:3px 8px;font-size:0.75rem;background:${isLocked ? '#dcfce7' : '#fee2e2'};color:${isLocked ? '#166534' : '#991b1b'};" onclick="toggleUserStatus(${u.maTaiKhoan}, '${isLocked ? 'ACTIVE' : 'LOCKED'}', '${u.tenDangNhap}')">
+                    ${isLocked ? '🔓 Mở' : '🔒 Khóa'}
+                  </button>
+                  <button class="btn-action" style="padding:3px 8px;font-size:0.75rem;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;" onclick="openResetPasswordModal(${u.maTaiKhoan}, '${u.tenDangNhap}')">
+                    🔑 Đặt lại MK
+                  </button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (e) {
+        if (e.status === 401 || e.status === 403 || e.message === 'UNAUTHORIZED') {
+          renderAuthError(tbody.parentElement, "Phiên đăng nhập hết hạn hoặc tài khoản không có quyền Admin.");
+        } else {
+          tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#ef4444;">Lỗi tải danh sách tài khoản: ${e.message}</td></tr>`;
+        }
+      }
+    }
+
+    function openCreateUserModal() {
+      document.getElementById('createUserMsg').style.display = 'none';
+      document.getElementById('newUsername').value = '';
+      document.getElementById('newPassword').value = '';
+      document.getElementById('newFullName').value = '';
+      document.getElementById('newPhone').value = '';
+      document.getElementById('newEmail').value = '';
+      document.getElementById('createUserModal').style.display = 'grid';
+    }
+    function closeCreateUserModal() {
+      document.getElementById('createUserModal').style.display = 'none';
+    }
+
+    async function submitCreateUser(e) {
+      e.preventDefault();
+      const msg = document.getElementById('createUserMsg');
+      const btn = document.getElementById('btnSubmitCreateUser');
+      btn.disabled = true;
+      msg.style.display = 'none';
+
+      try {
+        const res = await authFetch('/api/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tenDangNhap: document.getElementById('newUsername').value.trim(),
+            matKhau: document.getElementById('newPassword').value,
+            hoTen: document.getElementById('newFullName').value.trim(),
+            vaiTro: document.getElementById('newRole').value,
+            soDienThoai: document.getElementById('newPhone').value.trim() || null,
+            email: document.getElementById('newEmail').value.trim() || null
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          msg.style.display = 'block';
+          msg.style.background = '#fef2f2';
+          msg.style.color = '#dc2626';
+          msg.textContent = data.message || 'Lỗi tạo tài khoản.';
+          return;
+        }
+        alert(data.message || 'Đã tạo tài khoản thành công!');
+        closeCreateUserModal();
+        loadUsers();
+      } catch (err) {
+        msg.style.display = 'block';
+        msg.style.background = '#fef2f2';
+        msg.style.color = '#dc2626';
+        msg.textContent = err.message || 'Lỗi kết nối máy chủ.';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function toggleUserStatus(id, newStatus, username) {
+      const actionName = newStatus === 'LOCKED' ? 'KHÓA' : 'MỞ KHÓA';
+      if (!confirm(`Bạn có chắc chắn muốn ${actionName} tài khoản '${username}'?`)) return;
+
+      try {
+        const res = await authFetch(`/api/users/${id}/status`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ trangThai: newStatus })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert('Thao tác thất bại: ' + (data.message || res.statusText));
+          return;
+        }
+        alert(data.message || 'Thao tác thành công.');
+        loadUsers();
+      } catch (err) {
+        alert('Lỗi kết nối: ' + err.message);
+      }
+    }
+
+    function openResetPasswordModal(id, username) {
+      document.getElementById('resetTargetUserId').value = id;
+      document.getElementById('resetTargetUsername').textContent = username;
+      document.getElementById('resetNewPassword').value = '';
+      document.getElementById('resetPasswordMsg').style.display = 'none';
+      document.getElementById('resetPasswordModal').style.display = 'grid';
+    }
+    function closeResetPasswordModal() {
+      document.getElementById('resetPasswordModal').style.display = 'none';
+    }
+
+    async function submitResetPassword(e) {
+      e.preventDefault();
+      const id = document.getElementById('resetTargetUserId').value;
+      const newPass = document.getElementById('resetNewPassword').value;
+      const msg = document.getElementById('resetPasswordMsg');
+      const btn = document.getElementById('btnSubmitResetPass');
+      btn.disabled = true;
+
+      try {
+        const res = await authFetch(`/api/users/${id}/reset-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ matKhauMoi: newPass })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          msg.style.display = 'block';
+          msg.style.background = '#fef2f2';
+          msg.style.color = '#dc2626';
+          msg.textContent = data.message || 'Đặt lại mật khẩu thất bại.';
+          return;
+        }
+        alert(data.message || 'Đã đặt lại mật khẩu thành công!');
+        closeResetPasswordModal();
+      } catch (err) {
+        msg.style.display = 'block';
+        msg.style.background = '#fef2f2';
+        msg.style.color = '#dc2626';
+        msg.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function openChangePasswordModal() {
+      document.getElementById('myOldPassword').value = '';
+      document.getElementById('myNewPassword').value = '';
+      document.getElementById('myConfirmNewPassword').value = '';
+      document.getElementById('changeMyPasswordMsg').style.display = 'none';
+      document.getElementById('changeMyPasswordModal').style.display = 'grid';
+    }
+    function closeChangePasswordModal() {
+      document.getElementById('changeMyPasswordModal').style.display = 'none';
+    }
+
+    async function submitChangePassword(e) {
+      e.preventDefault();
+      const oldPass = document.getElementById('myOldPassword').value;
+      const newPass = document.getElementById('myNewPassword').value;
+      const confirmPass = document.getElementById('myConfirmNewPassword').value;
+      const msg = document.getElementById('changeMyPasswordMsg');
+      const btn = document.getElementById('btnSubmitChangeMyPass');
+
+      if (newPass !== confirmPass) {
+        msg.style.display = 'block';
+        msg.style.background = '#fef2f2';
+        msg.style.color = '#dc2626';
+        msg.textContent = 'Mật khẩu mới xác nhận không khớp!';
+        return;
+      }
+
+      btn.disabled = true;
+      try {
+        const res = await authFetch('/api/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ matKhauCu: oldPass, matKhauMoi: newPass })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          msg.style.display = 'block';
+          msg.style.background = '#fef2f2';
+          msg.style.color = '#dc2626';
+          msg.textContent = data.message || 'Đổi mật khẩu thất bại.';
+          return;
+        }
+        alert('Đổi mật khẩu thành công!');
+        closeChangePasswordModal();
+      } catch (err) {
+        msg.style.display = 'block';
+        msg.style.background = '#fef2f2';
+        msg.style.color = '#dc2626';
+        msg.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
     function updateClock() {
-      const now = new Date();
-      document.getElementById('adminClock').textContent = now.toLocaleTimeString('vi-VN');
+      const currentServerMs = getCurrentServerTimeMs();
+      const now = new Date(currentServerMs);
+      const timeStr = now.toLocaleTimeString('vi-VN');
+      const clockEl = document.getElementById('adminClock');
+      if (clockEl) clockEl.textContent = timeStr;
+      const globalClockEl = document.getElementById('globalSystemClock');
+      if (globalClockEl) globalClockEl.textContent = timeStr;
     }
     setInterval(updateClock, 1000);
 
+    // Hiển thị thông tin người dùng quản trị hiện tại
+    if (currentUser) {
+      const topUserEl = document.getElementById('topNavUser');
+      if (topUserEl) {
+        topUserEl.textContent = `${currentUser.username || currentUser.tenDangNhap || 'admin'} (${currentUser.role || currentUser.vaiTro || 'Admin'})`;
+      }
+    }
+
     // Khởi tạo trang
-    syncAllData();
+    fetch('/api/demo/sensor-config').then(r => r.ok ? r.json() : null).then(config => {
+      if (config) sensorConfig = config;
+      const hint = document.getElementById('sensorMeasurementHint');
+      if (hint) hint.textContent = sensorConfig.sensorMode === 'Overhead'
+        ? `Hàng E: khoảng cách từ cảm biến xuống; chiều cao vật = ${sensorConfig.sensorHeightCm} - distanceCm.`
+        : 'Hàng E: khoảng cách từ cảm biến ngang tới vật.';
+      return syncAllData();
+    }).catch(() => syncAllData());
     startSignalR();
   </script>
 </body>

@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http;
+using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,6 +28,7 @@ public class FakeMqttPublisher : IMqttPublisher
     }
 }
 
+[Collection("SQL Server integration")]
 public class ParkingPhase2bTests
 {
     private static SmartParkingDbContext CreateInMemoryDb(string dbName)
@@ -64,6 +68,18 @@ public class ParkingPhase2bTests
                 new TaiKhoan { MaTaiKhoan = 4, TenDangNhap = "customer02", HoTen = "Khách hàng Demo 02", VaiTro = "Customer", MatKhauHash = "HASH" }
             );
 
+            if (!db.ThietBis.Any())
+            {
+                db.ThietBis.AddRange(
+                    new ThietBi { MaThietBi = "esp32_gate", Loai = "GATE", HangO = null, PixelOffset = 0, PixelCount = 0, TrangThai = "ONLINE", LaThietBiAo = false },
+                    new ThietBi { MaThietBi = "esp32_row_e", Loai = "ROW", HangO = "E", PixelOffset = 10, PixelCount = 8, TrangThai = "ONLINE", LaThietBiAo = false },
+                    new ThietBi { MaThietBi = "esp32_row_d", Loai = "ROW", HangO = "D", PixelOffset = 18, PixelCount = 8, TrangThai = "ONLINE", LaThietBiAo = true },
+                    new ThietBi { MaThietBi = "esp32_row_c", Loai = "ROW", HangO = "C", PixelOffset = 26, PixelCount = 8, TrangThai = "ONLINE", LaThietBiAo = true },
+                    new ThietBi { MaThietBi = "esp32_row_b", Loai = "ROW", HangO = "B", PixelOffset = 34, PixelCount = 8, TrangThai = "ONLINE", LaThietBiAo = true },
+                    new ThietBi { MaThietBi = "esp32_row_a", Loai = "ROW", HangO = "A", PixelOffset = 42, PixelCount = 8, TrangThai = "ONLINE", LaThietBiAo = true }
+                );
+            }
+
             db.SaveChanges();
         }
 
@@ -79,8 +95,7 @@ public class ParkingPhase2bTests
         var baseTime = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
         var fakeMqtt = new FakeMqttPublisher();
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings
-        {
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
             ScanRetryLimit = 3,
             GateTransitSec = 60,
             ParkingTimeoutMin = 10
@@ -161,7 +176,7 @@ public class ParkingPhase2bTests
         var baseTime = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
         var fakeMqtt = new FakeMqttPublisher();
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings());
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal" });
 
         var don = new DonDatCho
         {
@@ -207,8 +222,7 @@ public class ParkingPhase2bTests
         var baseTime = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
         var fakeMqtt = new FakeMqttPublisher();
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings
-        {
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
             MaxInLotSearching = 3
         });
 
@@ -264,8 +278,7 @@ public class ParkingPhase2bTests
         var baseTime = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
         var fakeMqtt = new FakeMqttPublisher();
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings
-        {
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
             ExtensionMin = 5,
             MaxExtensions = 1
         });
@@ -314,8 +327,7 @@ public class ParkingPhase2bTests
         var baseTime = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
         var fakeMqtt = new FakeMqttPublisher();
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings
-        {
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
             ParkingTimeoutMin = 10,
             NoSlotPolicy = "FreeExit"
         });
@@ -403,8 +415,7 @@ public class ParkingPhase2bTests
         var baseTime = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
         var fakeMqtt = new FakeMqttPublisher();
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings
-        {
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
             OccupiedMaxCm = 40.0,
             PartialMaxCm = 80.0,
             OverlapWindowSec = 30
@@ -428,6 +439,8 @@ public class ParkingPhase2bTests
         var handleMethod = typeof(MqttBackgroundService).GetMethod("HandleSlotStateAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         Assert.NotNull(handleMethod);
 
+        MqttBackgroundService.ClearRecentReadings();
+
         using (var scope = scopeFactory.CreateScope())
         {
             var task1 = (Task)handleMethod.Invoke(mqttService, new object[] { scope, "slot/E1/state", "{\"distanceCm\": 55.0}" })!;
@@ -437,7 +450,7 @@ public class ParkingPhase2bTests
         using (var verifyDb = CreateInMemoryDb(dbName))
         {
             var slotE1 = await verifyDb.ViTriDoXes.FindAsync("E1");
-            Assert.Equal("PARTIAL", slotE1!.TrangThai);
+            Assert.Equal("FREE", slotE1!.TrangThai);
         }
 
         // Mô phỏng nhận message slot/E2/state (ô liền kề) với distanceCm = 65.0 trong vòng 30s
@@ -468,7 +481,7 @@ public class ParkingPhase2bTests
         var baseTime = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
         var fakeMqtt = new FakeMqttPublisher();
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings());
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal" });
 
         var services = new ServiceCollection();
         services.AddScoped(_ => CreateInMemoryDb(dbName));
@@ -488,10 +501,11 @@ public class ParkingPhase2bTests
         Assert.NotNull(handleDeviceMethod);
         Assert.NotNull(handleResyncMethod);
 
-        // 1. MQTT LWT: Thiết bị esp32 gửi OFFLINE
+        // 1. MQTT LWT: Thiết bị esp32_row_e online rồi bị mất điện (LWT OFFLINE)
+        MqttBackgroundService.RecordDeviceOnline("esp32_row_e", DateTime.UtcNow);
         using (var scope = scopeFactory.CreateScope())
         {
-            var taskOffline = (Task)handleDeviceMethod.Invoke(mqttService, new object[] { scope, "device/esp32_lot1/status", "OFFLINE" })!;
+            var taskOffline = (Task)handleDeviceMethod.Invoke(mqttService, new object[] { scope, "device/esp32_row_e/status", "OFFLINE" })!;
             await taskOffline;
         }
 
@@ -533,8 +547,7 @@ public class ParkingPhase2bTests
         string dbName = nameof(Test24_Checkpoint_LapLaiCungCheckpoint_KhongGiaHanThem);
         var baseTime = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings
-        {
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
             ParkingTimeoutMin = 10,
             ExtensionMin = 5,
             MaxTotalExtensionMin = 15
@@ -591,8 +604,7 @@ public class ParkingPhase2bTests
         string dbName = nameof(Test25_BaiDong_Hold_KhiXeTimGiamXuong_CongTuMoLai_VaXeChoKhongBiTinhHanDo);
         var baseTime = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings
-        {
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
             MaxInLotSearching = 3,
             CheckInGraceMin = 15,
             ParkingTimeoutMin = 10
@@ -681,8 +693,7 @@ public class ParkingPhase2bTests
         string dbName = nameof(Test26_MaVaoCong_BiKhoaDoQuetSai_StaffMoKhoaThanhCong);
         var baseTime = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings
-        {
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
             ScanRetryLimit = 3,
             CheckInGraceMin = 15
         });
@@ -754,8 +765,7 @@ public class ParkingPhase2bTests
         string dbName = nameof(Test27_XeQuaGioDat_Overstay_ChanCongRa_ThuPhatMoiMo);
         var baseTime = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings
-        {
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
             PricePerHour = 10000,
             PenaltyPerMinute = 200,
             CheckInGraceMin = 15
@@ -814,7 +824,7 @@ public class ParkingPhase2bTests
         string dbName = nameof(Test28_BaoMatCong_TuChoiPassKhiChuaCoLenhMoCong);
         var baseTime = new DateTime(2026, 11, 21, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings());
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal" });
         var fakeMqtt = new FakeMqttPublisher();
         using var db = CreateInMemoryDb(dbName);
 
@@ -904,7 +914,8 @@ public class ParkingPhase2bTests
         var handleMethod = typeof(MqttBackgroundService).GetMethod("HandleDeviceStatusAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         Assert.NotNull(handleMethod);
 
-        // Board hàng A bị OFFLINE
+        // Board hàng A bị OFFLINE sau khi đã ONLINE trong phiên
+        MqttBackgroundService.RecordDeviceOnline("esp32_row_a", DateTime.UtcNow);
         using (var scope = scopeFactory.CreateScope())
         {
             var task = (Task)handleMethod.Invoke(mqttService, new object[] { scope, "device/esp32_row_a/status", "OFFLINE" })!;
@@ -929,8 +940,7 @@ public class ParkingPhase2bTests
         string dbName = nameof(Test32_Chay12KichBanLienTiep3Lan_KhongReset_ThanhCong100PhanTram);
         using var db = CreateInMemoryDb(dbName);
 
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings
-        {
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
             DemoMode = true,
             PricePerHour = 10000,
             PenaltyPerMinute = 200,
@@ -988,6 +998,558 @@ public class ParkingPhase2bTests
                 Assert.True(doc.RootElement.GetProperty("passed").GetBoolean(),
                     $"Kịch bản {scenarioId} thất bại ở vòng {round}!");
             }
+        }
+    }
+
+    [SqlServerFact]
+    public async Task Test33_TichHopSqlServerThat_HandleSlotState_TatCaCuLyVaGiaTriLoi_KhongLoi547()
+    {
+        string connStr = Environment.GetEnvironmentVariable("SMARTPARKING_SQLSERVER_TEST")
+            ?? "Server=.\\SQLEXPRESS;Database=QL_BAIGIUXE_IOT_TEST;Trusted_Connection=True;TrustServerCertificate=True;";
+
+        var options = new DbContextOptionsBuilder<SmartParkingDbContext>()
+            .UseSqlServer(connStr)
+            .Options;
+
+        // Reset trạng thái ô E1 và E2 về FREE trong DB thật
+        using (var setupDb = new SmartParkingDbContext(options))
+        {
+            var e1 = await setupDb.ViTriDoXes.FindAsync("E1");
+            var e2 = await setupDb.ViTriDoXes.FindAsync("E2");
+            if (e1 != null) { e1.TrangThai = "FREE"; e1.KhoangCachCm = 200m; }
+            if (e2 != null) { e2.TrangThai = "FREE"; e2.KhoangCachCm = 200m; }
+            await setupDb.SaveChangesAsync();
+        }
+
+        var services = new ServiceCollection();
+        services.AddScoped(_ => new SmartParkingDbContext(options));
+        services.AddLogging();
+        var sp = services.BuildServiceProvider();
+        var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
+
+        var mqttOptions = Options.Create(new MqttSettings { TopicPrefix = "dacn-smartparking/lot1" });
+        var mqttService = new MqttBackgroundService(NullLogger<MqttBackgroundService>.Instance, scopeFactory, mqttOptions);
+        var handleMethod = typeof(MqttBackgroundService).GetMethod("HandleSlotStateAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Assert.NotNull(handleMethod);
+
+        MqttBackgroundService.ClearRecentReadings();
+
+        // 1. Thử nghiệm các cự ly chuẩn: 10, 30, 40, 60, 75, 80, 150, 200, 400 cm
+        double[] testDistances = { 10.0, 30.0, 40.0, 60.0, 75.0, 80.0, 150.0, 200.0, 400.0 };
+        foreach (double dist in testDistances)
+        {
+            using var scope = scopeFactory.CreateScope();
+            string payload = $"{{\"distanceCm\": {dist.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}";
+            var task = (Task)handleMethod.Invoke(mqttService, new object[] { scope, "slot/E1/state", payload })!;
+            await task; // Đảm bảo không ném DbUpdateException (Lỗi 547)
+
+            using var verifyDb = new SmartParkingDbContext(options);
+            var slotE1 = await verifyDb.ViTriDoXes.FindAsync("E1");
+            Assert.NotNull(slotE1);
+            Assert.True(ViTriDoXe.IsValidStatus(slotE1.TrangThai), $"Trạng thái '{slotE1.TrangThai}' tại cự ly {dist}cm không nằm trong 9 trạng thái hợp lệ!");
+        }
+
+        // 2. Thử nghiệm các payload lỗi: âm, NaN, thiếu trường, JSON hỏng, chuỗi rác
+        string[] badPayloads =
+        {
+            "{\"distanceCm\": -15.5}",
+            "{\"distanceCm\": \"NaN\"}",
+            "{\"otherField\": 100}",
+            "{}",
+            "not_a_json",
+            "{\"distance\": -1}"
+        };
+        foreach (var badPayload in badPayloads)
+        {
+            using var scope = scopeFactory.CreateScope();
+            var task = (Task)handleMethod.Invoke(mqttService, new object[] { scope, "slot/E1/state", badPayload })!;
+            await task; // Đảm bảo bỏ qua an toàn, không ném lỗi
+        }
+
+        // 3. Kiểm tra OVERLAP: Hai ô kề E1 = 60cm, E2 = 75cm (cùng nằm trong khoảng 40-80cm)
+        using (var scopeE1 = scopeFactory.CreateScope())
+        {
+            var taskE1 = (Task)handleMethod.Invoke(mqttService, new object[] { scopeE1, "slot/E1/state", "{\"distanceCm\": 60.0}" })!;
+            await taskE1;
+        }
+
+        using (var scopeE2 = scopeFactory.CreateScope())
+        {
+            var taskE2 = (Task)handleMethod.Invoke(mqttService, new object[] { scopeE2, "slot/E2/state", "{\"distanceCm\": 75.0}" })!;
+            await taskE2;
+        }
+
+        using (var verifyDb = new SmartParkingDbContext(options))
+        {
+            var slotE1 = await verifyDb.ViTriDoXes.FindAsync("E1");
+            var slotE2 = await verifyDb.ViTriDoXes.FindAsync("E2");
+            Assert.Equal("OVERLAP", slotE1!.TrangThai);
+            Assert.Equal("OVERLAP", slotE2!.TrangThai);
+        }
+    }
+
+    [Fact]
+    public async Task Test34_DeviceStatus_ThietBiLa_RetainedOfflineKhoiDong_OnlineRoiOffline()
+    {
+        string dbName = nameof(Test34_DeviceStatus_ThietBiLa_RetainedOfflineKhoiDong_OnlineRoiOffline);
+        using var db = CreateInMemoryDb(dbName);
+
+        var services = new ServiceCollection();
+        services.AddScoped(_ => CreateInMemoryDb(dbName));
+        services.AddLogging();
+        var sp = services.BuildServiceProvider();
+        var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
+
+        var mqttOptions = Options.Create(new MqttSettings { TopicPrefix = "dacn-smartparking/lot1" });
+        var mqttService = new MqttBackgroundService(NullLogger<MqttBackgroundService>.Instance, scopeFactory, mqttOptions);
+        var handleDeviceMethod = typeof(MqttBackgroundService).GetMethod("HandleDeviceStatusAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Assert.NotNull(handleDeviceMethod);
+
+        MqttBackgroundService.ResetSessionDevices();
+
+        // 1. Thiết bị lạ không có trong ThietBi (ví dụ esp32_lot1 hoặc unknown_board_99)
+        using (var scope = scopeFactory.CreateScope())
+        {
+            var task = (Task)handleDeviceMethod.Invoke(mqttService, new object[] { scope, "device/esp32_lot1/status", "OFFLINE" })!;
+            await task;
+        }
+
+        using (var verifyDb = CreateInMemoryDb(dbName))
+        {
+            // Không đổi trạng thái ô nào thành UNKNOWN
+            var allUnknown = await verifyDb.ViTriDoXes.Where(s => s.TrangThai == "UNKNOWN").ToListAsync();
+            Assert.Empty(allUnknown);
+        }
+
+        // 2. Tin retained OFFLINE lúc khởi động (thiết bị hợp lệ esp32_row_b chưa từng ONLINE trong session)
+        using (var scope = scopeFactory.CreateScope())
+        {
+            var task = (Task)handleDeviceMethod.Invoke(mqttService, new object[] { scope, "device/esp32_row_b/status", "OFFLINE" })!;
+            await task;
+        }
+
+        using (var verifyDb = CreateInMemoryDb(dbName))
+        {
+            // Thiết bị esp32_row_b cập nhật trạng thái OFFLINE trong ThietBi
+            var devB = await verifyDb.ThietBis.FindAsync("esp32_row_b");
+            Assert.NotNull(devB);
+            Assert.Equal("OFFLINE", devB.TrangThai);
+
+            // Nhưng các ô hàng B KHÔNG bị đổi thành UNKNOWN ngay lập tức (chờ grace period)
+            var rowBSlots = await verifyDb.ViTriDoXes.Where(s => s.Hang == "B").ToListAsync();
+            Assert.All(rowBSlots, s => Assert.Equal("FREE", s.TrangThai));
+        }
+
+        // 3. Thiết bị esp32_row_c đã ONLINE trong phiên, sau đó bị OFFLINE
+        using (var scope = scopeFactory.CreateScope())
+        {
+            var taskOnline = (Task)handleDeviceMethod.Invoke(mqttService, new object[] { scope, "device/esp32_row_c/status", "ONLINE" })!;
+            await taskOnline;
+        }
+
+        using (var verifyDb = CreateInMemoryDb(dbName))
+        {
+            var devC = await verifyDb.ThietBis.FindAsync("esp32_row_c");
+            Assert.Equal("ONLINE", devC!.TrangThai);
+            Assert.True(MqttBackgroundService.IsDeviceOnlineInSession("esp32_row_c"));
+        }
+
+        // Sau đó esp32_row_c phát OFFLINE
+        using (var scope = scopeFactory.CreateScope())
+        {
+            var taskOffline = (Task)handleDeviceMethod.Invoke(mqttService, new object[] { scope, "device/esp32_row_c/status", "OFFLINE" })!;
+            await taskOffline;
+        }
+
+        using (var verifyDb = CreateInMemoryDb(dbName))
+        {
+            // Chỉ các ô hàng C chuyển sang UNKNOWN
+            var rowCSlots = await verifyDb.ViTriDoXes.Where(s => s.Hang == "C").ToListAsync();
+            Assert.All(rowCSlots, s => Assert.Equal("UNKNOWN", s.TrangThai));
+
+            // Các hàng khác (A, D, E) KHÔNG bị ảnh hưởng, vẫn giữ nguyên FREE
+            var otherSlots = await verifyDb.ViTriDoXes.Where(s => s.Hang == "A" || s.Hang == "D" || s.Hang == "E").ToListAsync();
+            Assert.All(otherSlots, s => Assert.Equal("FREE", s.TrangThai));
+        }
+    }
+
+    [Fact]
+    public async Task Test35_DateTimeJson_CoHauToZ_Va_BookingDtoCoServerNow()
+    {
+        // 1. Kiểm tra Json Converter trả định dạng ISO 8601 kết thúc bằng "Z"
+        var jsonOptions = new JsonSerializerOptions();
+        jsonOptions.Converters.Add(new UtcDateTimeJsonConverter());
+        jsonOptions.Converters.Add(new NullableUtcDateTimeJsonConverter());
+
+        var testObj = new
+        {
+            TimeUnspecified = new DateTime(2026, 11, 23, 7, 45, 0, DateTimeKind.Unspecified),
+            TimeUtc = new DateTime(2026, 11, 23, 7, 45, 0, DateTimeKind.Utc),
+            NullableTime = (DateTime?)new DateTime(2026, 11, 23, 7, 45, 0, DateTimeKind.Unspecified),
+            NullTime = (DateTime?)null
+        };
+
+        string json = JsonSerializer.Serialize(testObj, jsonOptions);
+        Assert.Contains("\"TimeUnspecified\":\"2026-11-23T07:45:00.000Z\"", json);
+        Assert.Contains("\"TimeUtc\":\"2026-11-23T07:45:00.000Z\"", json);
+        Assert.Contains("\"NullableTime\":\"2026-11-23T07:45:00.000Z\"", json);
+        Assert.Contains("\"NullTime\":null", json);
+
+        // 2. Kiểm tra BookingResponseDto có trường ServerNow và tính toán hạn đúng
+        string dbName = "TestDb_P2b_Test35_" + Guid.NewGuid();
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
+                HoldMin = 5,
+                CheckInGraceMin = 15,
+                DemoMode = true
+            });
+        var timeProvider = new ScaledTimeProvider(policy);
+        timeProvider.ResetOffset();
+        DateTime baseTime = timeProvider.GetUtcNow().UtcDateTime;
+
+        var services = new ServiceCollection();
+        services.AddDbContext<SmartParkingDbContext>(options =>
+            options.UseInMemoryDatabase(dbName)
+                   .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning)));
+        services.AddSingleton(timeProvider);
+        services.AddSingleton<TimeProvider>(timeProvider);
+        services.AddSingleton<IOptionsMonitor<ParkingPolicySettings>>(
+            new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
+                HoldMin = 5,
+                CheckInGraceMin = 15,
+                DemoMode = true
+            }));
+        services.AddSingleton<IMqttPublisher, FakeMqttPublisher>();
+        services.AddLogging();
+        services.AddSignalR();
+        services.AddSingleton<IParkingNotificationService, ParkingNotificationService>();
+        services.AddScoped<ParkingOrderService>();
+        services.AddScoped<GateService>();
+        services.AddSingleton<ParkingTimeoutWorker>();
+
+        var sp = services.BuildServiceProvider();
+
+        using (var initDb = CreateInMemoryDb(dbName))
+        {
+            // Database đã được khởi tạo sẵn với 40 ô và các tài khoản mẫu
+        }
+
+        using var scope = sp.CreateScope();
+        var orderService = scope.ServiceProvider.GetRequiredService<ParkingOrderService>();
+        var timeoutWorker = scope.ServiceProvider.GetRequiredService<ParkingTimeoutWorker>();
+
+        // Tạo đơn đặt chỗ
+        var createReq = new CreateBookingRequest
+        {
+            ThoiGianHenT = baseTime.AddMinutes(30),
+            GoiThoiLuongGio = 1,
+            DanhSachViTri = new List<BookingSlotItemDto>
+            {
+                new() { MaViTri = "A1", BienSo = "51F-123.45" }
+            }
+        };
+
+        var booking = await orderService.CreateBookingAsync(1, createReq);
+        Assert.NotNull(booking);
+        Assert.Equal("PENDING_PAYMENT", booking.TrangThai);
+        Assert.True(booking.ServerNow > DateTime.MinValue);
+        Assert.Equal(DateTimeKind.Utc, booking.ServerNow.Kind);
+        Assert.NotNull(booking.HanThanhToan);
+
+        // Khoảng cách hạn thanh toán phải là 5 phút
+        var diff = booking.HanThanhToan.Value - booking.ServerNow;
+        Assert.True(diff.TotalMinutes >= 4.9 && diff.TotalMinutes <= 5.1);
+
+        // Serialize DTO sang JSON kiểm tra mọi trường DateTime đều có hậu tố 'Z'
+        string bookingJson = JsonSerializer.Serialize(booking, jsonOptions);
+        Assert.Contains("\"serverNow\":", bookingJson, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Z\"", bookingJson);
+
+        // 3. Tua thời gian +3 phút: đơn vẫn PENDING_PAYMENT, hạn còn ~2 phút
+        timeProvider.Advance(TimeSpan.FromMinutes(3));
+        await timeoutWorker.ProcessTimeoutsAsync();
+
+        var reloadedBooking = await orderService.GetBookingByIdAsync(booking.MaDon, 1, "Customer");
+        Assert.NotNull(reloadedBooking);
+        Assert.Equal("PENDING_PAYMENT", reloadedBooking.TrangThai);
+        Assert.True(Math.Abs((timeProvider.GetUtcNow().UtcDateTime - reloadedBooking.ServerNow).TotalSeconds) < 1.0);
+        var remainingMin = (reloadedBooking.HanThanhToan!.Value - reloadedBooking.ServerNow).TotalMinutes;
+        Assert.True(remainingMin >= 1.9 && remainingMin <= 2.1);
+
+        // 4. Tua thêm +3 phút (tổng +6 phút): đơn chuyển sang EXPIRED
+        timeProvider.Advance(TimeSpan.FromMinutes(3));
+        await timeoutWorker.ProcessTimeoutsAsync();
+
+        var expiredBooking = await orderService.GetBookingByIdAsync(booking.MaDon, 1, "Customer");
+        Assert.NotNull(expiredBooking);
+        Assert.Equal("EXPIRED", expiredBooking.TrangThai);
+    }
+
+    [Fact]
+    public async Task Test36_AdminEndpoints_Devices_Alerts_Barrier()
+    {
+        string dbName = "TestDb_P2b_Test36_" + Guid.NewGuid();
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
+            HoldMin = 5,
+            CheckInGraceMin = 15,
+            DemoMode = true
+        });
+        var timeProvider = new ScaledTimeProvider(policy);
+        timeProvider.ResetOffset();
+
+        var fakeMqtt = new FakeMqttPublisher();
+        var services = new ServiceCollection();
+        services.AddScoped(_ => CreateInMemoryDb(dbName));
+        services.AddSingleton(timeProvider);
+        services.AddSingleton<TimeProvider>(timeProvider);
+        services.AddSingleton<IOptionsMonitor<ParkingPolicySettings>>(policy);
+        services.AddSingleton<IMqttPublisher>(fakeMqtt);
+        services.AddLogging();
+        services.AddSignalR();
+        services.AddSingleton<IParkingNotificationService, ParkingNotificationService>();
+        services.AddScoped<ParkingOrderService>();
+        services.AddScoped<GateService>();
+        services.AddSingleton<ParkingTimeoutWorker>();
+        services.AddScoped<DevicesController>();
+        services.AddScoped<DemoController>();
+
+        var sp = services.BuildServiceProvider();
+        using var scope = sp.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SmartParkingDbContext>();
+        var devController = scope.ServiceProvider.GetRequiredService<DevicesController>();
+        var demoController = scope.ServiceProvider.GetRequiredService<DemoController>();
+
+        // 1. Kiểm tra DevicesController trả 6 board ESP32 kèm các ô phụ trách
+        var devResult = await devController.GetDevices();
+        var okDev = Assert.IsType<OkObjectResult>(devResult);
+        var devList = ((System.Collections.IEnumerable)okDev.Value!).Cast<object>().ToList();
+        Assert.Equal(6, devList.Count);
+
+        // 2. Thêm dữ liệu NhatKyHeThong (INFO, WARNING, ERROR) và kiểm tra GetSystemAlerts
+        db.NhatKyHeThongs.AddRange(
+            new NhatKyHeThong { LoaiSuKien = "TEST_INFO", MucDo = "INFO", NoiDung = "Info regular log", ThoiGianGhiNhan = DateTime.UtcNow.AddMinutes(-10) },
+            new NhatKyHeThong { LoaiSuKien = "OVERLAP_WARNING", MucDo = "WARNING", NoiDung = "Xe lấn vạch E1", ThoiGianGhiNhan = DateTime.UtcNow.AddMinutes(-5) },
+            new NhatKyHeThong { LoaiSuKien = "DEVICE_OFFLINE", MucDo = "ERROR", NoiDung = "Mất điện esp32_row_e", ThoiGianGhiNhan = DateTime.UtcNow.AddMinutes(-2) }
+        );
+        await db.SaveChangesAsync();
+
+        var alertsResult = await demoController.GetSystemAlerts(20);
+        var okAlerts = Assert.IsType<OkObjectResult>(alertsResult);
+        var alertsList = ((System.Collections.IEnumerable)okAlerts.Value!).Cast<object>().ToList();
+        Assert.Equal(2, alertsList.Count); // Chỉ WARNING và ERROR
+
+        // 3. Kiểm tra Barie status và điều khiển barie thủ công
+        var barrierStatusRes = demoController.GetBarrierStatus();
+        var okBarrier = Assert.IsType<OkObjectResult>(barrierStatusRes);
+        Assert.NotNull(okBarrier.Value);
+
+        var ctrlRes = await demoController.ControlBarrier(new BarrierControlRequest { Gate = "IN", Action = "OPEN" });
+        var okCtrl = Assert.IsType<OkObjectResult>(ctrlRes);
+        Assert.NotNull(okCtrl.Value);
+        Assert.Contains(fakeMqtt.PublishedMessages, m => m.Topic == "dacn-smartparking/lot1/gate/in/cmd" && m.Payload.Contains("OPEN"));
+    }
+
+    [Fact]
+    public async Task Test37_Authentication_Registration_UserManagement()
+    {
+        string dbName = "TestDb_P2b_Test37_" + Guid.NewGuid();
+        using var db = CreateInMemoryDb(dbName);
+        var jwtSettings = Options.Create(new JwtSettings
+        {
+            Key = "super-secret-key-for-testing-only-1234567890-at-least-32-chars",
+            Issuer = "SmartParkingTest",
+            Audience = "SmartParkingTestUsers",
+            ExpiryMinutes = 60
+        });
+
+        var authController = new AuthController(db, jwtSettings);
+
+        // 1. Khách hàng tự đăng ký tài khoản mới (Customer)
+        var regReq = new RegisterRequest
+        {
+            TenDangNhap = "khachhang_moi",
+            MatKhau = "Pass@123",
+            HoTen = "Nguyễn Văn Mới",
+            SoDienThoai = "0987654321",
+            Email = "moi@gmail.com"
+        };
+        var regRes = await authController.Register(regReq);
+        var okReg = Assert.IsType<OkObjectResult>(regRes);
+        using var regDoc = JsonDocument.Parse(JsonSerializer.Serialize(okReg.Value));
+        Assert.True(regDoc.RootElement.TryGetProperty("accessToken", out var tokenProp));
+        Assert.False(string.IsNullOrWhiteSpace(tokenProp.GetString()));
+        Assert.Equal("Customer", regDoc.RootElement.GetProperty("user").GetProperty("vaiTro").GetString());
+
+        // 2. Thử đăng ký trùng tên đăng nhập -> 400
+        var dupUserRes = await authController.Register(regReq);
+        Assert.IsType<BadRequestObjectResult>(dupUserRes);
+
+        // 3. Đăng nhập với tài khoản vừa tạo
+        var loginRes = await authController.Login(new LoginRequest { Username = "khachhang_moi", Password = "Pass@123" });
+        var okLogin = Assert.IsType<OkObjectResult>(loginRes);
+        using var loginDoc = JsonDocument.Parse(JsonSerializer.Serialize(okLogin.Value));
+        Assert.True(loginDoc.RootElement.TryGetProperty("accessToken", out var loginToken));
+        Assert.False(string.IsNullOrWhiteSpace(loginToken.GetString()));
+
+        // 4. Đổi mật khẩu
+        var userInDb = await db.TaiKhoans.FirstAsync(u => u.TenDangNhap == "khachhang_moi");
+        authController.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, userInDb.MaTaiKhoan.ToString()),
+                    new Claim(ClaimTypes.Role, "Customer")
+                }))
+            }
+        };
+        var changePassRes = await authController.ChangePassword(new ChangePasswordRequest
+        {
+            MatKhauCu = "Pass@123",
+            MatKhauMoi = "NewPass@456"
+        });
+        Assert.IsType<OkObjectResult>(changePassRes);
+
+        // Đăng nhập lại bằng mật khẩu mới
+        var newLoginRes = await authController.Login(new LoginRequest { Username = "khachhang_moi", Password = "NewPass@456" });
+        Assert.IsType<OkObjectResult>(newLoginRes);
+
+        // 5. Admin quản lý người dùng (UsersController)
+        var usersController = new UsersController(db);
+        var adminUser = await db.TaiKhoans.FirstAsync(u => u.VaiTro == "Admin");
+        usersController.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, adminUser.MaTaiKhoan.ToString()),
+                    new Claim(ClaimTypes.Role, "Admin")
+                }))
+            }
+        };
+
+        // Lấy danh sách users
+        var listUsersRes = await usersController.GetUsers();
+        var okList = Assert.IsType<OkObjectResult>(listUsersRes);
+        var userList = ((System.Collections.IEnumerable)okList.Value!).Cast<object>().ToList();
+        Assert.True(userList.Count >= 4);
+
+        // Admin tạo tài khoản Staff mới
+        var createStaffRes = await usersController.CreateUser(new CreateUserRequest
+        {
+            TenDangNhap = "staff_moi",
+            MatKhau = "StaffPass@123",
+            HoTen = "Trần Trực Bãi",
+            VaiTro = "Staff",
+            SoDienThoai = "0912345678"
+        });
+        Assert.IsType<OkObjectResult>(createStaffRes);
+
+        // Admin khóa tài khoản vừa tạo
+        var staffInDb = await db.TaiKhoans.FirstAsync(u => u.TenDangNhap == "staff_moi");
+        var lockRes = await usersController.UpdateStatus(staffInDb.MaTaiKhoan, new UpdateUserStatusRequest { TrangThai = "LOCKED" });
+        Assert.IsType<OkObjectResult>(lockRes);
+
+        // Thử đăng nhập tài khoản bị khóa -> 403 Forbidden
+        var lockedLoginRes = await authController.Login(new LoginRequest { Username = "staff_moi", Password = "StaffPass@123" });
+        var statusRes = Assert.IsType<ObjectResult>(lockedLoginRes);
+        Assert.Equal(403, statusRes.StatusCode);
+
+        // Admin không thể tự khóa chính mình
+        var selfLockRes = await usersController.UpdateStatus(adminUser.MaTaiKhoan, new UpdateUserStatusRequest { TrangThai = "LOCKED" });
+        Assert.IsType<BadRequestObjectResult>(selfLockRes);
+    }
+
+    [Fact]
+    public async Task Test38_VirtualDevices_DemoMode_OnlineByDefault_KhongBiUnknownBoiMqtt()
+    {
+        string dbName = nameof(Test38_VirtualDevices_DemoMode_OnlineByDefault_KhongBiUnknownBoiMqtt);
+        using var db = CreateInMemoryDb(dbName);
+
+        // Khởi tạo thiết bị ảo hàng B
+        var devB = await db.ThietBis.FindAsync("esp32_row_b");
+        Assert.NotNull(devB);
+        devB.LaThietBiAo = true;
+        devB.TrangThai = "ONLINE";
+
+        // Khởi tạo các ô hàng B là FREE
+        var bSlots = await db.ViTriDoXes.Where(s => s.Hang == "B").ToListAsync();
+        foreach (var s in bSlots) { s.TrangThai = "FREE"; }
+        await db.SaveChangesAsync();
+
+        var fakeMqtt = new FakeMqttPublisher();
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal",
+            DemoMode = true,
+            DeviceGraceSec = 30
+        });
+
+        var services = new ServiceCollection();
+        services.AddScoped(_ => CreateInMemoryDb(dbName));
+        services.AddSingleton<IOptionsMonitor<ParkingPolicySettings>>(policy);
+        services.AddSingleton(Options.Create(policy.CurrentValue));
+        services.AddSingleton<ScaledTimeProvider>();
+        services.AddSingleton<TimeProvider>(sp => sp.GetRequiredService<ScaledTimeProvider>());
+        services.AddSingleton<IMqttPublisher>(fakeMqtt);
+        services.AddLogging();
+        services.AddSignalR();
+        services.AddSingleton<IParkingNotificationService, ParkingNotificationService>();
+        services.AddScoped<ParkingOrderService>();
+        services.AddScoped<GateService>();
+        services.AddSingleton<ParkingTimeoutWorker>();
+        services.AddScoped<DemoController>();
+
+        var mqttOptions = Options.Create(new MqttSettings { TopicPrefix = "dacn-smartparking/lot1" });
+
+        var sp = services.BuildServiceProvider();
+        var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
+
+        var mqttService = new MqttBackgroundService(
+            NullLogger<MqttBackgroundService>.Instance,
+            scopeFactory,
+            mqttOptions,
+            policy);
+
+        var handleDevStatusMethod = typeof(MqttBackgroundService).GetMethod(
+            "HandleDeviceStatusAsync",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Assert.NotNull(handleDevStatusMethod);
+
+        // 1. Nhận tin MQTT OFFLINE tự động (từ broker HiveMQ) -> Khi DemoMode=true, thiết bị ảo được giữ ONLINE, ô hàng B KHÔNG bị UNKNOWN
+        using (var scope = scopeFactory.CreateScope())
+        {
+            var task = (Task)handleDevStatusMethod.Invoke(mqttService, new object[] { scope, "device/esp32_row_b/status", "OFFLINE" })!;
+            await task;
+        }
+
+        using (var verifyDb = CreateInMemoryDb(dbName))
+        {
+            var devAfterMqtt = await verifyDb.ThietBis.FindAsync("esp32_row_b");
+            Assert.Equal("ONLINE", devAfterMqtt!.TrangThai);
+
+            var slotsAfterMqtt = await verifyDb.ViTriDoXes.Where(s => s.Hang == "B").ToListAsync();
+            Assert.All(slotsAfterMqtt, s => Assert.Equal("FREE", s.TrangThai));
+        }
+
+        // 2. Khi người dùng CHỦ ĐỘNG cắt điện trong Demo / Hardware Kiosk:
+        using (var demoScope = sp.CreateScope())
+        {
+            var demoController = demoScope.ServiceProvider.GetRequiredService<DemoController>();
+            var powerCutRes = await demoController.TogglePower(new DemoPowerRequest
+            {
+                DeviceId = "esp32_row_b",
+                State = "OFFLINE"
+            });
+            Assert.IsType<OkObjectResult>(powerCutRes);
+        }
+
+        using (var verifyDb2 = CreateInMemoryDb(dbName))
+        {
+            var devAfterCut = await verifyDb2.ThietBis.FindAsync("esp32_row_b");
+            Assert.Equal("OFFLINE", devAfterCut!.TrangThai);
+
+            var slotsAfterCut = await verifyDb2.ViTriDoXes.Where(s => s.Hang == "B").ToListAsync();
+            Assert.All(slotsAfterCut, s => Assert.Equal("UNKNOWN", s.TrangThai));
         }
     }
 }

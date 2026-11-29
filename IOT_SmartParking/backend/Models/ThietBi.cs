@@ -24,5 +24,7 @@ public class ThietBi
     [StringLength(20)]
     public string TrangThai { get; set; } = "ONLINE"; // ONLINE, OFFLINE
 
+    public bool LaThietBiAo { get; set; } = false; // True cho board ao (A, B, C, D), False cho board that (GATE, E)
+
     public DateTime? LanCapNhat { get; set; } = DateTime.UtcNow;
 }

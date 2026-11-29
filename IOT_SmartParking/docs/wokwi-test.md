@@ -83,3 +83,16 @@ Backend lắng nghe tại `http://localhost:5137` và kết nối MQTT broker `b
 | **Kéo slider cự ly ô nhưng Web không cập nhật** | Chưa đủ thời gian lọc nhiễu 2s | Thuật toán trong `src/main.cpp` yêu cầu cự ly ổn định liên tục qua ít nhất 2 chu kỳ đọc (mỗi chu kỳ cách nhau 1 giây). Cần giữ slider ở vị trí mới tối thiểu 2 giây. |
 | **Mất điện hàng E làm ảnh hưởng cả bãi?** | Nhầm lẫn Device ID | Kiểm tra xem backend đã nhận đúng topic `device/esp32_row_e/status` hay chưa. Với kiến trúc mới, sự cố của board nào chỉ cô lập và ảnh hưởng đến hàng ô do board đó quản lý. |
 | **Không thấy đèn LED dẫn đường của hàng E sáng** | Chỉ số pixel không nằm trong dải hàng E | Hàng E quản lý LED từ offset 10 đến 17 (`PIXEL_OFFSET=10, PIXEL_COUNT=8`). Hãy chắc chắn đơn đặt xe đang dẫn vào ô thuộc hàng E (`E1` - `E8`). |
+
+## Kiểm thử cảm biến treo trên cao
+
+Mặc định firmware và backend dùng `SensorMode=Overhead`, `SensorHeightCm=250 cm`, `MinObjectHeightCm=80 cm`. Thanh trượt trong `wokwi/row_e/diagram.json` bắt đầu ở 250 cm:
+
+- Giữ cảm biến ở **250 cm**: ô trống (`FREE`).
+- Kéo `sensor_e1` về khoảng **100 cm** và giữ tối thiểu 2 giây: chiều cao vật ước tính 150 cm, ô chuyển `OCCUPIED`.
+- Kéo `sensor_e1` về **170 cm**: vật cao 80 cm, ô vẫn `FREE` và backend cảnh báo `SLOT_OBJECT_DETECTED` vì vật thấp hơn ngưỡng chiều cao xe 100 cm.
+- Khoảng đo 200 cm tương ứng vật cao 50 cm: ô không chuyển `OCCUPIED`, backend phát cảnh báo `SLOT_OBJECT_DETECTED`.
+- Các số đo ngoài 2–400 cm hoặc giá trị không hữu hạn bị loại bỏ.
+- Overhead không phát hiện `OVERLAP` chính thức. Hai ô kề cùng chuyển `OCCUPIED` không có đơn khớp chỉ phát `SUSPECTED_OVERLAP`; kiểm tra thực địa để kết luận.
+
+Nếu cần chạy lại test cũ về `OVERLAP`, đặt `ParkingPolicy:SensorMode` thành `Horizontal`, đổi build flag `SENSOR_MODE_OVERHEAD=0` trong `platformio.ini`, build lại firmware và đồng bộ các file nhị phân Wokwi. Hai chế độ phải cùng được chọn ở API và firmware.

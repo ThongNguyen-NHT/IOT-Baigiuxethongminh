@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -36,6 +35,7 @@ public class FakeOptionsMonitor<T> : IOptionsMonitor<T>
     public IDisposable? OnChange(Action<T, string?> listener) => null;
 }
 
+[Collection("SQL Server integration")]
 public class ParkingPhase2aTests
 {
     private const string WebhookSecret = "MySecretWebhookKey_1234567890123456";
@@ -102,7 +102,7 @@ public class ParkingPhase2aTests
 
         var baseTime = new DateTime(2026, 11, 20, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policyMonitor = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { WebhookSecret = WebhookSecret });
+        var policyMonitor = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal", WebhookSecret = WebhookSecret });
 
         var req1 = new CreateBookingRequest
         {
@@ -153,7 +153,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(nameof(Test2_KiemTraGioHoatDongCuaBai_DatNgoaiGioBiTuChoi));
         var baseTime = new DateTime(2026, 11, 20, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new ParkingPolicySettings { OpenHour = 6, CloseHour = 23, WebhookSecret = WebhookSecret };
+        var policy = new ParkingPolicySettings { SensorMode = "Horizontal", OpenHour = 6, CloseHour = 23, WebhookSecret = WebhookSecret };
         var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(policy), NullLogger<ParkingOrderService>.Instance);
 
         // 20:00 UTC = 03:00 UTC+7 (ngoài giờ mở cửa 06:00 - 23:00) -> Bị từ chối
@@ -174,7 +174,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(nameof(Test3_DatChoGioQuaKhu_BiTuChoi));
         var baseTime = new DateTime(2026, 11, 20, 10, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { WebhookSecret = WebhookSecret }), NullLogger<ParkingOrderService>.Instance);
+        var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal", WebhookSecret = WebhookSecret }), NullLogger<ParkingOrderService>.Instance);
 
         var reqPast = new CreateBookingRequest
         {
@@ -193,7 +193,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(nameof(Test4_DatChongKhungGioVaKhoangDemMinGap_BiTuChoi));
         var baseTime = new DateTime(2026, 11, 20, 5, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new ParkingPolicySettings { MinGapBetweenBookingsMin = 15, WebhookSecret = WebhookSecret };
+        var policy = new ParkingPolicySettings { SensorMode = "Horizontal", MinGapBetweenBookingsMin = 15, WebhookSecret = WebhookSecret };
         var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(policy), NullLogger<ParkingOrderService>.Instance);
 
         var req1 = new CreateBookingRequest
@@ -231,7 +231,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(nameof(Test5_VuotQuaBookableRatio70PhanTram_BiTuChoi));
         var baseTime = new DateTime(2026, 11, 20, 3, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new ParkingPolicySettings { BookableRatio = 0.7, WebhookSecret = WebhookSecret };
+        var policy = new ParkingPolicySettings { SensorMode = "Horizontal", BookableRatio = 0.7, WebhookSecret = WebhookSecret };
         var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(policy), NullLogger<ParkingOrderService>.Instance);
 
         var slotsBatch1 = new List<BookingSlotItemDto>();
@@ -267,7 +267,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(dbName);
         var baseTime = new DateTime(2026, 11, 20, 2, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new ParkingPolicySettings { HoldMin = 5, WebhookSecret = WebhookSecret };
+        var policy = new ParkingPolicySettings { SensorMode = "Horizontal", HoldMin = 5, WebhookSecret = WebhookSecret };
         var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(policy), NullLogger<ParkingOrderService>.Instance);
 
         var booking = await service.CreateBookingAsync(3, new CreateBookingRequest
@@ -306,7 +306,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(dbName);
         var baseTime = new DateTime(2026, 11, 20, 3, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new ParkingPolicySettings { CheckInGraceMin = 15, DemoMode = true, WebhookSecret = WebhookSecret };
+        var policy = new ParkingPolicySettings { SensorMode = "Horizontal", CheckInGraceMin = 15, DemoMode = true, WebhookSecret = WebhookSecret };
         var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(policy), NullLogger<ParkingOrderService>.Instance);
 
         var booking = await service.CreateBookingAsync(3, new CreateBookingRequest
@@ -350,7 +350,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(nameof(Test8_WebhookNganHangThat_KiemTraChuKyHmacSoTienVaIdempotent));
         var baseTime = new DateTime(2026, 11, 20, 2, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new ParkingPolicySettings { WebhookSecret = WebhookSecret };
+        var policy = new ParkingPolicySettings { SensorMode = "Horizontal", WebhookSecret = WebhookSecret };
         var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(policy), NullLogger<ParkingOrderService>.Instance);
 
         var booking = await service.CreateBookingAsync(3, new CreateBookingRequest
@@ -409,7 +409,7 @@ public class ParkingPhase2aTests
         var timeProvider = new TestTimeProvider(baseTime);
 
         // DemoMode = false -> 404 KeyNotFoundException
-        var policyNoDemo = new ParkingPolicySettings { DemoMode = false, WebhookSecret = WebhookSecret };
+        var policyNoDemo = new ParkingPolicySettings { SensorMode = "Horizontal", DemoMode = false, WebhookSecret = WebhookSecret };
         var svcNoDemo = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(policyNoDemo), NullLogger<ParkingOrderService>.Instance);
 
         var booking = await svcNoDemo.CreateBookingAsync(3, new CreateBookingRequest
@@ -423,7 +423,7 @@ public class ParkingPhase2aTests
             svcNoDemo.SimulateDemoPaymentAsync(booking.MaDon, 3, "Customer"));
 
         // DemoMode = true nhưng Customer khác gọi -> 404
-        var policyDemo = new ParkingPolicySettings { DemoMode = true, WebhookSecret = WebhookSecret };
+        var policyDemo = new ParkingPolicySettings { SensorMode = "Horizontal", DemoMode = true, WebhookSecret = WebhookSecret };
         var svcDemo = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(policyDemo), NullLogger<ParkingOrderService>.Instance);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
@@ -440,7 +440,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(nameof(Test10_CashCodeBaoMat_LuuHmacSha256_KhoaSau5LanNhapSai_DungMotLan));
         var baseTime = new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new ParkingPolicySettings { CashCodeMaxFailedAttempts = 5, CashCodeExpiryMin = 30, WebhookSecret = WebhookSecret };
+        var policy = new ParkingPolicySettings { SensorMode = "Horizontal", CashCodeMaxFailedAttempts = 5, CashCodeExpiryMin = 30, WebhookSecret = WebhookSecret };
         var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(policy), NullLogger<ParkingOrderService>.Instance);
 
         var booking = await service.CreateBookingAsync(3, new CreateBookingRequest
@@ -488,7 +488,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(nameof(Test11_HuyDonDatCho_GiaiPhongOHeld_VaKiemSoatQuyen));
         var baseTime = new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { WebhookSecret = WebhookSecret }), NullLogger<ParkingOrderService>.Instance);
+        var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal", WebhookSecret = WebhookSecret }), NullLogger<ParkingOrderService>.Instance);
 
         var booking = await service.CreateBookingAsync(3, new CreateBookingRequest
         {
@@ -515,7 +515,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(nameof(Test12_BaoMatPhanQuyenVaOwnership_GetByIdTra404));
         var baseTime = new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { WebhookSecret = WebhookSecret }), NullLogger<ParkingOrderService>.Instance);
+        var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal", WebhookSecret = WebhookSecret }), NullLogger<ParkingOrderService>.Instance);
 
         var booking = await service.CreateBookingAsync(3, new CreateBookingRequest
         {
@@ -541,7 +541,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(dbName);
         var baseTime = new DateTime(2026, 11, 20, 8, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new ParkingPolicySettings { HoldMin = 5, DemoMode = true, WebhookSecret = WebhookSecret };
+        var policy = new ParkingPolicySettings { SensorMode = "Horizontal", HoldMin = 5, DemoMode = true, WebhookSecret = WebhookSecret };
         var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(policy), NullLogger<ParkingOrderService>.Instance);
 
         var booking = await service.CreateBookingAsync(3, new CreateBookingRequest
@@ -597,7 +597,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(dbName);
         var baseTime = new DateTime(2026, 11, 20, 2, 0, 0, DateTimeKind.Utc); // 09:00 UTC+7
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new ParkingPolicySettings { CheckInGraceMin = 15, DemoMode = true, WebhookSecret = WebhookSecret };
+        var policy = new ParkingPolicySettings { SensorMode = "Horizontal", CheckInGraceMin = 15, DemoMode = true, WebhookSecret = WebhookSecret };
         var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(policy), NullLogger<ParkingOrderService>.Instance);
 
         // Đơn A: 10:00 -> 11:00 UTC+7 ô E5 (Hạn check-in: 10:15)
@@ -644,7 +644,7 @@ public class ParkingPhase2aTests
         var db = CreateInMemoryDb(nameof(Test15_CashCode_HaiDonKhacNhauCungMaVanDuocPhep_MaCuaDonKhacBiTuChoi));
         var baseTime = new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc);
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new ParkingPolicySettings { WebhookSecret = WebhookSecret };
+        var policy = new ParkingPolicySettings { SensorMode = "Horizontal", WebhookSecret = WebhookSecret };
         var service = new ParkingOrderService(db, timeProvider, new FakeOptionsMonitor<ParkingPolicySettings>(policy), NullLogger<ParkingOrderService>.Instance);
 
         var booking1 = await service.CreateBookingAsync(3, new CreateBookingRequest
@@ -683,24 +683,12 @@ public class ParkingPhase2aTests
         Assert.NotEqual(record1.MaDon, record2.MaDon);
     }
 
-    [Fact]
+    [SqlServerFact]
     public async Task Test16_TichHopSqlServerThat_HaiDbContextSongSong_Lap20Lan_KhongDatTrung()
     {
         // Kiểm tra xem SQL Server cục bộ có kết nối được không (sử dụng database test riêng QL_BAIGIUXE_IOT_TEST)
-        const string connStr = "Server=.\\SQLEXPRESS;Database=QL_BAIGIUXE_IOT_TEST;Trusted_Connection=True;TrustServerCertificate=True;";
-        bool isSqlServerAvailable = false;
-        try
-        {
-            using var testConn = new SqlConnection(connStr);
-            await testConn.OpenAsync();
-            isSqlServerAvailable = true;
-        }
-        catch
-        {
-            isSqlServerAvailable = false;
-        }
-
-        Assert.True(isSqlServerAvailable, "Cơ sở dữ liệu SQL Server thật QL_BAIGIUXE_IOT_TEST không thể kết nối!");
+        string connStr = Environment.GetEnvironmentVariable("SMARTPARKING_SQLSERVER_TEST")
+            ?? "Server=.\\SQLEXPRESS;Database=QL_BAIGIUXE_IOT_TEST;Trusted_Connection=True;TrustServerCertificate=True;";
 
         var baseTime = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
 
@@ -729,7 +717,7 @@ public class ParkingPhase2aTests
         }
 
         var timeProvider = new TestTimeProvider(baseTime);
-        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { WebhookSecret = WebhookSecret });
+        var policy = new FakeOptionsMonitor<ParkingPolicySettings>(new ParkingPolicySettings { SensorMode = "Horizontal", WebhookSecret = WebhookSecret });
 
         // Lặp kiểm thử đúng 20 lần độc lập
         for (int iteration = 1; iteration <= 20; iteration++)

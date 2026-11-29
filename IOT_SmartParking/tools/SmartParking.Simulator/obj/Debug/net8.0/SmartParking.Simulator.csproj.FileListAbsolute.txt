@@ -16,3 +16,8 @@ E:\IOT\IOTCODE\IOT_SmartParking\tools\SmartParking.Simulator\obj\Debug\net8.0\re
 E:\IOT\IOTCODE\IOT_SmartParking\tools\SmartParking.Simulator\obj\Debug\net8.0\SmartParking.Simulator.pdb
 E:\IOT\IOTCODE\IOT_SmartParking\tools\SmartParking.Simulator\obj\Debug\net8.0\SmartParking.Simulator.genruntimeconfig.cache
 E:\IOT\IOTCODE\IOT_SmartParking\tools\SmartParking.Simulator\obj\Debug\net8.0\ref\SmartParking.Simulator.dll
+E:\IOT\IOTCODE\IOT_SmartParking\tools\SmartParking.Simulator\bin\verify\SmartParking.Simulator.deps.json
+E:\IOT\IOTCODE\IOT_SmartParking\tools\SmartParking.Simulator\bin\verify\SmartParking.Simulator.runtimeconfig.json
+E:\IOT\IOTCODE\IOT_SmartParking\tools\SmartParking.Simulator\bin\verify\SmartParking.Simulator.dll
+E:\IOT\IOTCODE\IOT_SmartParking\tools\SmartParking.Simulator\bin\verify\SmartParking.Simulator.pdb
+E:\IOT\IOTCODE\IOT_SmartParking\tools\SmartParking.Simulator\bin\verify\MQTTnet.dll

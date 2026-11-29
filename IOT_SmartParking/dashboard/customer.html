@@ -502,6 +502,18 @@
   </style>
 </head>
 <body>
+  <!-- THANH THỜI GIAN HỆ THỐNG TOÀN CỤC (GROUP E) -->
+  <div style="background:#0f172a;color:#94a3b8;font-size:0.75rem;padding:6px 14px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:999;border-bottom:1px solid #1e293b;">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <span>🕒 Giờ server:</span>
+      <span id="globalSystemClock" style="color:#38bdf8;font-family:monospace;font-weight:700;">--:--:--</span>
+      <span id="globalTimeWarpBadge" style="background:#78350f;color:#fef08a;border:1px solid #ca8a04;padding:1px 6px;border-radius:99px;font-size:0.7rem;font-weight:600;display:none;">⚡ Đang tua</span>
+      <button id="globalBtnResetClock" onclick="resetSystemClock()" style="background:#334155;color:#e2e8f0;border:1px solid #475569;border-radius:4px;padding:1px 6px;font-size:0.7rem;cursor:pointer;display:none;">↺ Đặt lại</button>
+    </div>
+    <div id="globalDemoModeBadge" style="font-size:0.7rem;color:#94a3b8;">
+      Đang tải...
+    </div>
+  </div>
   <div class="mobile-container">
     <!-- Header -->
     <header class="customer-header">
@@ -784,6 +796,96 @@
     let signalrConnection = null;
     let hasAlerted2Min = false;
 
+    // === CHUẨN HÓA MÚI GIỜ & ĐỒNG BỘ ĐỒNG HỒ SERVER ===
+    let serverTimeOffsetMs = 0; // serverNow - Date.now()
+    let serverTimeScale = 1.0;
+    let lastSyncLocalMs = Date.now();
+    let lastSyncServerMs = Date.now();
+
+    function parseDateUtc(dateInput) {
+      if (!dateInput) return null;
+      if (dateInput instanceof Date) return isNaN(dateInput.getTime()) ? null : dateInput;
+      let str = String(dateInput).trim();
+      if (!str) return null;
+      // Nếu chuỗi thời gian chưa có 'Z' hoặc offset múi giờ (+/-HH:mm)
+      if (!str.endsWith('Z') && !str.includes('+') && !/-\d\d:\d\d$/.test(str)) {
+        str += 'Z';
+      }
+      const d = new Date(str);
+      return isNaN(d.getTime()) ? null : d;
+    }
+
+    function syncServerTime(serverNowInput, timeScale = null) {
+      const serverDate = parseDateUtc(serverNowInput);
+      if (!serverDate) return;
+      const nowClient = Date.now();
+      serverTimeOffsetMs = serverDate.getTime() - nowClient;
+      lastSyncLocalMs = nowClient;
+      lastSyncServerMs = serverDate.getTime();
+      if (timeScale !== null && !isNaN(timeScale) && Number(timeScale) > 0) {
+        serverTimeScale = Number(timeScale);
+      }
+    }
+
+    function getCurrentServerTimeMs() {
+      const elapsedClient = Date.now() - lastSyncLocalMs;
+      return lastSyncServerMs + elapsedClient * serverTimeScale;
+    }
+
+    async function fetchServerTime() {
+      try {
+        const res = await fetch('/api/system/time');
+        if (res.ok) {
+          const data = await res.json();
+          syncServerTime(data.serverNow || data.serverNowUtc, data.timeScale);
+
+          const demoBadge = document.getElementById('globalDemoModeBadge');
+          const resetClockBtn = document.getElementById('globalBtnResetClock');
+          const warpBadge = document.getElementById('globalTimeWarpBadge');
+
+          if (demoBadge) {
+            demoBadge.innerHTML = data.demoMode
+              ? '<span style="color:#38bdf8;">● Chế độ Demo</span>'
+              : '<span style="color:#10b981;">● Chế độ Chuẩn</span>';
+          }
+          if (resetClockBtn) {
+            resetClockBtn.style.display = data.demoMode ? 'inline-block' : 'none';
+          }
+          if (warpBadge) {
+            if (data.timeScale && data.timeScale !== 1.0) {
+              warpBadge.textContent = `⚡ Tua x${data.timeScale}`;
+              warpBadge.style.display = 'inline-block';
+            } else if (data.offsetMinutes && Math.abs(data.offsetMinutes) > 0.5) {
+              warpBadge.textContent = `⚡ Lệch ${Math.round(data.offsetMinutes)}p`;
+              warpBadge.style.display = 'inline-block';
+            } else {
+              warpBadge.style.display = 'none';
+            }
+          }
+        }
+      } catch (e) { }
+    }
+    setInterval(fetchServerTime, 30000);
+
+    async function resetSystemClock() {
+      try {
+        await fetch('/api/demo/reset-clock', { method: 'POST' });
+        await fetchServerTime();
+        showToast('Đã đặt lại đồng hồ hệ thống!');
+      } catch (e) {
+        showToast('Lỗi đặt lại đồng hồ: ' + e.message);
+      }
+    }
+
+    function updateGlobalClock() {
+      const currentServerMs = getCurrentServerTimeMs();
+      const now = new Date(currentServerMs);
+      const timeStr = now.toLocaleTimeString('vi-VN');
+      const globalClockEl = document.getElementById('globalSystemClock');
+      if (globalClockEl) globalClockEl.textContent = timeStr;
+    }
+    setInterval(updateGlobalClock, 1000);
+
     function syncCustomerData() {
       loadSlotsForTargetTime();
       loadMyBookings();
@@ -819,6 +921,9 @@
 
       // Thiết lập giờ hẹn mặc định: Giờ hiện tại làm tròn 5 phút kế tiếp
       initDefaultDateTime();
+
+      // Đồng bộ thời gian hệ thống ban đầu
+      await fetchServerTime();
 
       // Kết nối SignalR Realtime
       initSignalR();
@@ -1063,6 +1168,10 @@
       currentActiveOrder = order;
       clearInterval(timerInterval);
 
+      if (order.serverNow) {
+        syncServerTime(order.serverNow);
+      }
+
       const status = order.trangThai;
       const timerCard = document.getElementById('timerCard');
       const cardPayment = document.getElementById('cardPayment');
@@ -1082,7 +1191,7 @@
         document.getElementById('timerDesc').textContent = 'Vui lòng thanh toán để xác nhận giữ ô trước khi hết hạn.';
         document.getElementById('jamActionBox').style.display = 'none';
 
-        startCountdown(new Date(order.hanThanhToan));
+        startCountdown(order.hanThanhToan);
 
         // Thông tin chuyển khoản
         const totalVnd = order.tongTien.toLocaleString('vi-VN') + ' đ';
@@ -1142,42 +1251,52 @@
           document.getElementById('timerLabel').textContent = 'ĐỒNG HỒ 2: HẠN CHECK-IN (T+15 PHÚT)';
           document.getElementById('timerDesc').textContent = 'Vui lòng đến cổng bãi xe và quét mã trước hạn này để không bị NO_SHOW.';
           document.getElementById('jamActionBox').style.display = 'none';
-          startCountdown(new Date(order.hanCheckIn));
+          startCountdown(order.hanCheckIn);
         } else if (status === 'ENTERED') {
           document.getElementById('timerLabel').textContent = 'ĐỒNG HỒ 3: THỜI GIAN ĐI VÀO Ô (10 PHÚT)';
           document.getElementById('timerDesc').textContent = 'Xe đã qua cổng! Vui lòng di chuyển vào ô đỗ theo dải đèn chỉ dẫn.';
           document.getElementById('jamActionBox').style.display = 'block';
-          startCountdown(new Date(order.hanDoVaoO));
+          startCountdown(order.hanDoVaoO);
         } else if (status === 'PARKED') {
           document.getElementById('timerLabel').textContent = 'THỜI GIAN ĐỖ CÒN LẠI';
           document.getElementById('timerDesc').textContent = 'Xe đang đỗ an toàn trong ô. Chú ý giờ trả ô để tránh phí phạt quá giờ.';
           document.getElementById('jamActionBox').style.display = 'none';
-          startCountdown(new Date(order.thoiGianKetThucDuKien));
+          startCountdown(order.thoiGianKetThucDuKien);
         }
       }
     }
 
-    // Đếm ngược đồng hồ
-    function startCountdown(targetDate) {
+    // Đếm ngược đồng hồ hạn theo giờ server và TimeScale
+    function startCountdown(targetDateInput) {
       clearInterval(timerInterval);
       hasAlerted2Min = false;
+
+      const el = document.getElementById('timerCount');
+      const targetDate = parseDateUtc(targetDateInput);
+
+      if (!targetDate) {
+        el.textContent = '--:--';
+        el.style.color = '#94a3b8';
+        return;
+      }
+
       updateTimer();
       timerInterval = setInterval(updateTimer, 1000);
 
       function updateTimer() {
-        const now = new Date();
-        const diff = targetDate - now;
-        const el = document.getElementById('timerCount');
+        const currentServerMs = getCurrentServerTimeMs();
+        const diff = targetDate.getTime() - currentServerMs;
 
         if (diff <= 0) {
-          el.textContent = '00:00';
+          el.textContent = 'Đã hết hạn';
           el.style.color = '#ef4444';
           clearInterval(timerInterval);
           return;
         }
 
-        const mins = Math.floor(diff / 60000);
-        const secs = Math.floor((diff % 60000) / 1000);
+        const totalSecs = Math.floor(diff / 1000);
+        const mins = Math.floor(totalSecs / 60);
+        const secs = totalSecs % 60;
         el.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
         el.style.color = mins < 2 ? '#ef4444' : '#38bdf8';
 
@@ -1403,7 +1522,8 @@
 
     function formatTime(isoStr) {
       if (!isoStr) return '--:--';
-      const d = new Date(isoStr);
+      const d = parseDateUtc(isoStr);
+      if (!d) return '--:--';
       return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} ${d.getDate()}/${d.getMonth()+1}`;
     }
 
@@ -1436,6 +1556,7 @@
         console.log("SignalR đã kết nối lại:", connectionId);
         updateSignalRBadge('connected');
         // Tự động tải lại sơ đồ ô và vé của tôi từ API
+        fetchServerTime();
         loadSlotsForTargetTime();
         loadMyBookings();
       });
@@ -1445,6 +1566,12 @@
         updateSignalRBadge('disconnected');
       });
 
+      signalrConnection.on('TimeUpdated', (timeDto) => {
+        if (timeDto && (timeDto.utc || timeDto.serverNow)) {
+          syncServerTime(timeDto.utc || timeDto.serverNow, timeDto.timeScale);
+        }
+      });
+
       signalrConnection.on('BookingStatusChanged', (orderId, newStatus) => {
         showToast(`🔔 Đơn hàng #${orderId} chuyển sang: ${getVietnameseStatus(newStatus)}`);
         loadMyBookings();
@@ -1452,14 +1579,29 @@
       });
 
       signalrConnection.on('OrderStatusUpdated', (data) => {
+        if (data && data.serverNow) {
+          syncServerTime(data.serverNow);
+        }
         const st = data.status || data.trangThai || 'CẬP NHẬT';
         showToast(`🔔 Đơn hàng #${data.orderId || data.maDon} chuyển sang: ${getVietnameseStatus(st)}`);
         loadMyBookings();
         loadSlotsForTargetTime();
       });
 
+      signalrConnection.on('SlotUpdated', (slot) => {
+        if (slot && slot.serverNow) {
+          syncServerTime(slot.serverNow);
+        }
+        loadSlotsForTargetTime();
+      });
+
       signalrConnection.on('SlotStatusChanged', () => {
         loadSlotsForTargetTime();
+      });
+
+      signalrConnection.on('SlotsReload', () => {
+        loadSlotsForTargetTime();
+        loadMyBookings();
       });
 
       signalrConnection.on('SlotsReloadRequired', () => {

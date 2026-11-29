@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SmartParking.Api.Configuration;
@@ -15,6 +16,36 @@ public class GateService
     private readonly IMqttPublisher _mqtt;
     private readonly ILogger<GateService> _logger;
     private readonly IParkingNotificationService? _notifier;
+
+    private static readonly ConcurrentDictionary<string, (string State, DateTime Timestamp, string LastCmd)> _barrierStates = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["IN"] = ("CLOSE", DateTime.UtcNow, "KHỞI_TẠO"),
+        ["OUT"] = ("CLOSE", DateTime.UtcNow, "KHỞI_TẠO")
+    };
+
+    public static void RecordBarrierState(string gate, string state, string lastCmd)
+    {
+        _barrierStates[gate.ToUpperInvariant()] = (state.ToUpperInvariant(), DateTime.UtcNow, lastCmd);
+    }
+
+    public static object GetBarrierStates()
+    {
+        return new
+        {
+            gateIn = new
+            {
+                state = _barrierStates.TryGetValue("IN", out var inVal) ? inVal.State : "CLOSE",
+                lastCmd = _barrierStates.TryGetValue("IN", out inVal) ? inVal.LastCmd : "---",
+                timestamp = _barrierStates.TryGetValue("IN", out inVal) ? inVal.Timestamp : DateTime.UtcNow
+            },
+            gateOut = new
+            {
+                state = _barrierStates.TryGetValue("OUT", out var outVal) ? outVal.State : "CLOSE",
+                lastCmd = _barrierStates.TryGetValue("OUT", out outVal) ? outVal.LastCmd : "---",
+                timestamp = _barrierStates.TryGetValue("OUT", out outVal) ? outVal.Timestamp : DateTime.UtcNow
+            }
+        };
+    }
 
     public GateService(
         SmartParkingDbContext db,
@@ -177,6 +208,7 @@ public class GateService
 
             if (_notifier != null)
             {
+                RecordBarrierState("IN", "HOLD", "TỰ_ĐỘNG_GIỮ_DO_BÃI_ĐÔNG");
                 await _notifier.NotifyBarrierAsync("IN", "HOLD");
                 await _notifier.NotifyAlertAsync("GATE_HOLD", $"Cổng vào tạm giữ (HOLD) do bãi đông: {searchingCount}/{Policy.MaxInLotSearching} xe đang tìm chỗ.", new { searchingCount, max = Policy.MaxInLotSearching });
             }
@@ -212,6 +244,7 @@ public class GateService
 
         if (_notifier != null)
         {
+            RecordBarrierState("IN", "OPEN", "MỞ_CỔNG_CHO_XE_VÀO");
             await _notifier.NotifyBarrierAsync("IN", "OPEN");
             await _notifier.NotifySystemLogAsync("GATE_IN_OPENED", "INFO", $"Mở barie cổng vào cho xe {cleanPlate} vào ô {slotId}.", "GATE");
         }
@@ -382,7 +415,7 @@ public class GateService
             await _notifier.NotifySlotsReloadAsync();
         }
 
-        return ParkingOrderService.MapToDto(don);
+        return ParkingOrderService.MapToDto(don, CurrentTime);
     }
 
     /// <summary>
@@ -763,6 +796,7 @@ public class GateService
 
             if (_notifier != null)
             {
+                RecordBarrierState("IN", "OPEN", "MỞ_LẠI_CỔNG_SAU_HOLD");
                 await _notifier.NotifyBarrierAsync("IN", "OPEN");
                 await _notifier.NotifySystemLogAsync("GATE_UNHOLD", "INFO", $"Bãi xe đã thông thoáng ({searchingCount}/{Policy.MaxInLotSearching} xe). Cổng vào tiếp tục mở.", "BACKEND");
             }
@@ -812,7 +846,7 @@ public class GateService
 
         await _db.SaveChangesAsync();
 
-        return ParkingOrderService.MapToDto(don);
+        return ParkingOrderService.MapToDto(don, CurrentTime);
     }
 
     /// <summary>
@@ -921,9 +955,30 @@ public class GateService
         }
 
         string oldStatus = slot.TrangThai;
-        string newStatus = oldStatus;
+        var sensorReading = SensorDistanceRules.Evaluate(Policy, distanceCm);
+        if (!sensorReading.IsValid)
+            throw new ArgumentOutOfRangeException(nameof(distanceCm), $"Khoảng cách cảm biến phải trong khoảng {Policy.MinValidDistanceCm}..{Policy.MaxValidDistanceCm} cm.");
+        string newStatus;
 
-        if (distanceCm <= Policy.OccupiedMaxCm)
+        if (SensorDistanceRules.IsOverhead(Policy))
+        {
+            newStatus = sensorReading.Status == "FREE" && oldStatus is "GUIDING" or "BOOKED" or "BOOKED_FUTURE" or "HELD"
+                ? oldStatus
+                : sensorReading.Status;
+            if (sensorReading.AlertType != null)
+            {
+                _db.NhatKyHeThongs.Add(new NhatKyHeThong
+                {
+                    LoaiSuKien = sensorReading.AlertType,
+                    NguonSuKien = source,
+                    MucDo = "WARNING",
+                    NoiDung = $"{sensorReading.AlertType}: ô {cleanId}, distance={distanceCm:F1}cm, chiều cao vật ước tính={sensorReading.ObjectHeightCm?.ToString("F1") ?? "không xác định"}cm."
+                });
+                if (_notifier != null)
+                    await _notifier.NotifyAlertAsync(sensorReading.AlertType, $"{sensorReading.AlertType} tại ô {cleanId}, cự ly {distanceCm:F1} cm.");
+            }
+        }
+        else if (distanceCm <= Policy.OccupiedMaxCm)
         {
             newStatus = "OCCUPIED";
         }
@@ -1022,6 +1077,22 @@ public class GateService
             string prefix = Policy.MqttTopicPrefix ?? "dacn-smartparking/lot1";
             await _mqtt.PublishAsync($"{prefix}/slot/{cleanId}/cmd", "GREEN", retain: false);
             await _db.SaveChangesAsync();
+        }
+        else if (newStatus == "OVERLAP")
+        {
+            _db.NhatKyHeThongs.Add(new NhatKyHeThong
+            {
+                LoaiSuKien = "OVERLAP_WARNING",
+                NguonSuKien = source,
+                MucDo = "WARNING",
+                NoiDung = $"Phát hiện xe đỗ lấn vạch (OVERLAP) tại ô {cleanId} (cự ly {distanceCm:F1} cm)."
+            });
+            await _db.SaveChangesAsync();
+
+            if (_notifier != null)
+            {
+                await _notifier.NotifyAlertAsync("OVERLAP", $"Phát hiện xe đỗ lấn vạch tại ô {cleanId} (cự ly: {distanceCm:F1} cm).", new { slot = cleanId, distanceCm });
+            }
         }
         else
         {

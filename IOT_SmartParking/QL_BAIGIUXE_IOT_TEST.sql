@@ -336,11 +336,31 @@ BEGIN
         PixelOffset INT NOT NULL CONSTRAINT DF_ThietBi_Test_PixelOffset DEFAULT 0,
         PixelCount INT NOT NULL CONSTRAINT DF_ThietBi_Test_PixelCount DEFAULT 8,
         TrangThai VARCHAR(20) NOT NULL CONSTRAINT DF_ThietBi_Test_TrangThai DEFAULT 'ONLINE',
+        LaThietBiAo BIT NOT NULL CONSTRAINT DF_ThietBi_Test_LaThietBiAo DEFAULT 0,
         LanCapNhat DATETIME2(0) NULL CONSTRAINT DF_ThietBi_Test_LanCapNhat DEFAULT SYSDATETIME(),
 
         CONSTRAINT PK_ThietBi_Test PRIMARY KEY (MaThietBi)
     );
 END;
+GO
+
+-- Migration dam bao chay lai nhieu lan tren moi DB cu/moi
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.ThietBi') AND name = 'LaThietBiAo')
+BEGIN
+    ALTER TABLE dbo.ThietBi ADD LaThietBiAo BIT NOT NULL CONSTRAINT DF_ThietBi_Test_LaThietBiAo DEFAULT 0;
+END;
+GO
+UPDATE dbo.ThietBi SET LaThietBiAo = 1 WHERE MaThietBi IN ('esp32_row_a', 'esp32_row_b', 'esp32_row_c', 'esp32_row_d');
+UPDATE dbo.ThietBi SET LaThietBiAo = 0 WHERE MaThietBi IN ('esp32_gate', 'esp32_row_e');
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.ViTriDoXe') AND name = 'LaViTriAo')
+BEGIN
+    ALTER TABLE dbo.ViTriDoXe ADD LaViTriAo BIT NOT NULL CONSTRAINT DF_ViTriDoXe_Test_LaViTriAo DEFAULT 0;
+END;
+GO
+UPDATE dbo.ViTriDoXe SET LaViTriAo = 0 WHERE Hang = 'E';
+UPDATE dbo.ViTriDoXe SET LaViTriAo = 1 WHERE Hang IN ('A', 'B', 'C', 'D');
 GO
 
 /* ============================================================

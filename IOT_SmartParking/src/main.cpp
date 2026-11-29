@@ -21,6 +21,32 @@
 #include <ArduinoJson.h>
 #include <vector>
 
+// Keep in sync with backend/appsettings.json:ParkingPolicy.
+#ifndef SENSOR_MODE_OVERHEAD
+#define SENSOR_MODE_OVERHEAD 1
+#endif
+#ifndef SENSOR_HEIGHT_CM
+#define SENSOR_HEIGHT_CM 250.0f
+#endif
+#ifndef MIN_OBJECT_HEIGHT_CM
+#define MIN_OBJECT_HEIGHT_CM 80.0f
+#endif
+#ifndef MIN_VEHICLE_HEIGHT_CM
+#define MIN_VEHICLE_HEIGHT_CM 100.0f
+#endif
+#ifndef MAX_VEHICLE_HEIGHT_CM
+#define MAX_VEHICLE_HEIGHT_CM 230.0f
+#endif
+#ifndef EMPTY_DISTANCE_TOLERANCE_CM
+#define EMPTY_DISTANCE_TOLERANCE_CM 10.0f
+#endif
+#ifndef MIN_VALID_DISTANCE_CM
+#define MIN_VALID_DISTANCE_CM 2.0f
+#endif
+#ifndef MAX_VALID_DISTANCE_CM
+#define MAX_VALID_DISTANCE_CM 400.0f
+#endif
+
 // =====================================================
 // XÁC ĐỊNH VAI TRÒ BOARD VÀ CẤU HÌNH THIẾT BỊ
 // =====================================================
@@ -135,7 +161,7 @@ PendingAck ackQueue[MAX_PENDING_ACKS];
 #elif defined(NODE_ROLE_ROW)
   Adafruit_NeoPixel strip(PIXEL_COUNT, PIN_NEOPIXEL, NEO_GRB + NEO_KHZ800);
 
-  #define NUM_SAMPLES 5
+  #define NUM_SAMPLES 3
   struct SlotSensor {
       String name;
       uint8_t echoPin;
@@ -328,13 +354,13 @@ void setupPins() {
         slots[i].echoPin = SLOT_ECHO_PINS[i];
         slots[i].sampleIdx = 0;
         slots[i].bufferFilled = false;
-        slots[i].currentDist = 200.0;
+        slots[i].currentDist = SENSOR_MODE_OVERHEAD ? SENSOR_HEIGHT_CM : 200.0f;
         slots[i].lastPublishedDist = -1;
         slots[i].lastPublishedAt = 0;
         slots[i].currentState = "FREE";
         slots[i].candidateState = "FREE";
         slots[i].candidateSince = 0;
-        for (int s = 0; s < NUM_SAMPLES; s++) slots[i].samples[s] = 200.0;
+        for (int s = 0; s < NUM_SAMPLES; s++) slots[i].samples[s] = SENSOR_MODE_OVERHEAD ? SENSOR_HEIGHT_CM : 200.0f;
         pinMode(slots[i].echoPin, INPUT);
     }
 #endif
@@ -664,7 +690,7 @@ void publishDevicePower() {
 
 // Hàm lọc nhiễu trung vị
 float computeMedian(float arr[], int n) {
-    if (n <= 0) return 200.0;
+    if (n <= 0) return SENSOR_MODE_OVERHEAD ? SENSOR_HEIGHT_CM : 200.0f;
     float temp[NUM_SAMPLES];
     for (int i = 0; i < n; i++) temp[i] = arr[i];
 
@@ -902,11 +928,11 @@ float readUltrasonicCm(uint8_t echoPin) {
     digitalWrite(PIN_TRIG_ALL, LOW);
 
     unsigned long duration = pulseIn(echoPin, HIGH, 25000);
-    if (duration == 0) return 200.0; // Ngoài tầm đo -> Ô trống
+    if (duration == 0) return SENSOR_MODE_OVERHEAD ? SENSOR_HEIGHT_CM : 200.0f; // No echo -> empty-space baseline
 
     float cm = (duration * 0.0343) / 2.0;
-    if (cm < 2.0) cm = 2.0;
-    if (cm > 400.0) cm = 400.0;
+    if (cm < MIN_VALID_DISTANCE_CM) return 0.0; // Invalid sample; caller leaves the median window unchanged.
+    if (cm > MAX_VALID_DISTANCE_CM) cm = MAX_VALID_DISTANCE_CM;
     return cm;
 }
 
@@ -927,17 +953,25 @@ void scanAllSensors() {
 
 void processSlotDebounce(SlotSensor &s) {
     String rawState = "FREE";
+#if SENSOR_MODE_OVERHEAD
+    float objectHeightCm = SENSOR_HEIGHT_CM - s.currentDist;
+    bool emptyDistance = abs(s.currentDist - SENSOR_HEIGHT_CM) <= EMPTY_DISTANCE_TOLERANCE_CM;
+    if (!emptyDistance && objectHeightCm >= MIN_VEHICLE_HEIGHT_CM) {
+        rawState = "OCCUPIED";
+    }
+#else
     if (s.currentDist <= 40.0) {
         rawState = "OCCUPIED";
     } else if (s.currentDist <= 80.0) {
         rawState = "OVERLAP";
     }
+#endif
 
     if (rawState != s.candidateState) {
         s.candidateState = rawState;
         s.candidateSince = millis();
     } else {
-        if (millis() - s.candidateSince >= 1500) { // 1.5s Debounce
+        if (millis() - s.candidateSince >= 500) { // 500ms Debounce (nhạy với thao tác kéo Wokwi & lọc nhiễu vật lý)
             unsigned long now = millis();
             bool stateChanged = (s.currentState != s.candidateState);
             // Bỏ qua thay đổi nhỏ: chỉ gửi nếu đổi trạng thái HOẶC khoảng cách thay đổi >= 10.0 cm
@@ -972,7 +1006,9 @@ void publishSlotState(const String &slotId, float distCm, bool retain) {
     char buffer[128];
     serializeJson(doc, buffer);
 
-    mqttClient.publish(topic.c_str(), buffer, retain);
+    bool pubOk = mqttClient.publish(topic.c_str(), buffer, retain);
+    Serial.printf("[SENSOR][%s] %s: %.1f cm -> Topic: %s | Payload: %s | Pub: %s\n",
+                  DEVICE_ID, slotId.c_str(), distCm, topic.c_str(), buffer, pubOk ? "OK" : "FAILED");
 }
 
 void publishAllSlotsSnapshot(bool force) {

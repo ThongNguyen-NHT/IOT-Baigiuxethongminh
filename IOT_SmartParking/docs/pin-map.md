@@ -93,3 +93,9 @@ Mọi thiết kế chân trên cả 2 loại board đều tuân thủ nguyên t�
 >    - **Dùng IC đệm mức logic**: Dùng IC TXS0108E (8 kênh 5V $\leftrightarrow$ 3.3V) cho 8 chân ECHO của mỗi board hàng.
 >    - **Hoặc dùng cảm biến RCWL-9610 / HC-SR04P**: Hoạt động nguyên bản từ nguồn 3.3V, không cần mạch hạ áp.
 > 4. **Mô phỏng Wokwi**: Wokwi cho phép nối thẳng chân logic mà không làm cháy linh kiện ảo, giúp sơ đồ `diagram.json` giữ được độ tinh gọn tối đa.
+
+## Cảm biến hàng khi treo phía trên (mặc định)
+
+Mỗi board hàng vẫn quản lý 8 HC-SR04, một cảm biến mỗi ô, dùng chung TRIG theo cấu hình hiện có và chân ECHO riêng. Cảm biến được gắn phía trên, giữa ô, hướng xuống sàn; không đổi GPIO hay số linh kiện. `SensorMode=Overhead`, `SensorHeightCm=250 cm`, `MinObjectHeightCm=80 cm`, `MinVehicleHeightCm=100 cm`, `MaxVehicleHeightCm=230 cm`, `MinValidDistanceCm=2 cm`, `MaxValidDistanceCm=400 cm`. Khoảng cách trống chuẩn là 250 cm; vật thấp hơn chiều cao xe tối thiểu chỉ cảnh báo, không chiếm ô. Chiều cao ước tính = `SensorHeightCm - distanceCm`.
+
+Đổi sang `SensorMode=Horizontal` để chạy lại ngưỡng cũ (40 cm OCCUPIED, 40–80 cm dùng thuật toán OVERLAP). Firmware phải được biên dịch lại với `SENSOR_MODE_OVERHEAD=0` đồng thời backend phải đặt `ParkingPolicy:SensorMode` thành `Horizontal`.

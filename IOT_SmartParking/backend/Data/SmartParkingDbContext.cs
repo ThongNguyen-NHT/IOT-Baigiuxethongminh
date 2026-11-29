@@ -187,6 +187,7 @@ public partial class SmartParkingDbContext : DbContext
             entity.Property(e => e.PixelOffset).HasDefaultValue(0);
             entity.Property(e => e.PixelCount).HasDefaultValue(8);
             entity.Property(e => e.TrangThai).HasDefaultValue("ONLINE");
+            entity.Property(e => e.LaThietBiAo).HasDefaultValue(false);
             entity.Property(e => e.LanCapNhat).HasDefaultValueSql("sysdatetime()");
         });
 
@@ -213,6 +214,35 @@ public partial class SmartParkingDbContext : DbContext
         });
 
         OnModelCreatingPartial(modelBuilder);
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        ValidateSlotStatuses();
+        return base.SaveChangesAsync(cancellationToken);
+    }
+
+    public override int SaveChanges()
+    {
+        ValidateSlotStatuses();
+        return base.SaveChanges();
+    }
+
+    private void ValidateSlotStatuses()
+    {
+        var entries = ChangeTracker.Entries<ViTriDoXe>()
+            .Where(e => e.State == EntityState.Added || e.State == EntityState.Modified);
+
+        foreach (var entry in entries)
+        {
+            if (!ViTriDoXe.IsValidStatus(entry.Entity.TrangThai))
+            {
+                string original = entry.Property(p => p.TrangThai).OriginalValue ?? "FREE";
+                if (!ViTriDoXe.IsValidStatus(original)) original = "FREE";
+                Console.WriteLine($"[CẢNH BÁO DB] Trạng thái không hợp lệ '{entry.Entity.TrangThai}' cho ô {entry.Entity.MaViTri}. Đã tự động giữ trạng thái an toàn '{original}'.");
+                entry.Entity.TrangThai = original;
+            }
+        }
     }
 
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder);

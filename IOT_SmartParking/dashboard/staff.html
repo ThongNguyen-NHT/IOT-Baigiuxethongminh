@@ -270,6 +270,21 @@
   </style>
 </head>
 <body>
+  <!-- THANH THỜI GIAN HỆ THỐNG TOÀN CỤC (GROUP E) -->
+  <div style="background:#0f172a;color:#94a3b8;font-size:0.8rem;padding:6px 20px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:999;border-bottom:1px solid #1e293b;">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span>🕒 Giờ hệ thống (UTC+7):</span>
+      <span id="globalSystemClock" style="color:#38bdf8;font-family:monospace;font-weight:700;font-size:0.9rem;">--:--:--</span>
+      <span id="globalTimeWarpBadge" style="background:#78350f;color:#fef08a;border:1px solid #ca8a04;padding:2px 8px;border-radius:99px;font-size:0.75rem;font-weight:600;display:none;">⚡ Đang tua thời gian</span>
+      <button id="globalBtnResetClock" onclick="resetSystemClock()" style="background:#334155;color:#e2e8f0;border:1px solid #475569;border-radius:6px;padding:2px 8px;font-size:0.75rem;cursor:pointer;display:none;">↺ Đặt lại đồng hồ thật</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <span id="globalDemoModeBadge" style="font-size:0.75rem;color:#94a3b8;">Đang tải...</span>
+      <span style="color:#64748b;">|</span>
+      <span>Tài khoản: <b style="color:#f8fafc;" id="topNavStaffUser">staff01 (Staff)</b></span>
+      <button onclick="logoutStaff()" style="background:#ef4444;color:white;border:none;padding:4px 10px;border-radius:4px;font-size:0.75rem;cursor:pointer;font-weight:600;">Đăng xuất</button>
+    </div>
+  </div>
   <div class="staff-layout">
     <!-- Sidebar -->
     <aside class="staff-sidebar">
@@ -561,13 +576,113 @@
     let currentTab = 'priority';
     let signalrConnection = null;
 
+    // === CHUẨN HÓA MÚI GIỜ & ĐỒNG BỘ ĐỒNG HỒ SERVER ===
+    let serverTimeOffsetMs = 0;
+    let serverTimeScale = 1.0;
+    let lastSyncLocalMs = Date.now();
+    let lastSyncServerMs = Date.now();
+
+    function parseDateUtc(dateInput) {
+      if (!dateInput) return null;
+      if (dateInput instanceof Date) return isNaN(dateInput.getTime()) ? null : dateInput;
+      let str = String(dateInput).trim();
+      if (!str) return null;
+      if (!str.endsWith('Z') && !str.includes('+') && !/-\d\d:\d\d$/.test(str)) {
+        str += 'Z';
+      }
+      const d = new Date(str);
+      return isNaN(d.getTime()) ? null : d;
+    }
+
+    function syncServerTime(serverNowInput, timeScale = null) {
+      const serverDate = parseDateUtc(serverNowInput);
+      if (!serverDate) return;
+      const nowClient = Date.now();
+      serverTimeOffsetMs = serverDate.getTime() - nowClient;
+      lastSyncLocalMs = nowClient;
+      lastSyncServerMs = serverDate.getTime();
+      if (timeScale !== null && !isNaN(timeScale) && Number(timeScale) > 0) {
+        serverTimeScale = Number(timeScale);
+      }
+    }
+
+    function getCurrentServerTimeMs() {
+      const elapsedClient = Date.now() - lastSyncLocalMs;
+      return lastSyncServerMs + elapsedClient * serverTimeScale;
+    }
+
+    async function fetchServerTime() {
+      try {
+        const res = await fetch('/api/system/time');
+        if (res.ok) {
+          const data = await res.json();
+          syncServerTime(data.serverNow || data.serverNowUtc, data.timeScale);
+
+          const demoBadge = document.getElementById('globalDemoModeBadge');
+          const resetClockBtn = document.getElementById('globalBtnResetClock');
+          const warpBadge = document.getElementById('globalTimeWarpBadge');
+
+          if (demoBadge) {
+            demoBadge.innerHTML = data.demoMode
+              ? '<span style="color:#38bdf8;">● Chế độ Demo</span>'
+              : '<span style="color:#10b981;">● Chế độ Chuẩn (Production)</span>';
+          }
+          if (resetClockBtn) {
+            resetClockBtn.style.display = data.demoMode ? 'inline-block' : 'none';
+          }
+          if (warpBadge) {
+            if (data.timeScale && data.timeScale !== 1.0) {
+              warpBadge.textContent = `⚡ Tua x${data.timeScale}`;
+              warpBadge.style.display = 'inline-block';
+            } else if (data.offsetMinutes && Math.abs(data.offsetMinutes) > 0.5) {
+              warpBadge.textContent = `⚡ Lệch ${Math.round(data.offsetMinutes)}p`;
+              warpBadge.style.display = 'inline-block';
+            } else {
+              warpBadge.style.display = 'none';
+            }
+          }
+        }
+      } catch (e) { }
+    }
+    setInterval(fetchServerTime, 30000);
+
+    async function resetSystemClock() {
+      try {
+        await fetch('/api/demo/reset-clock', { method: 'POST' });
+        await fetchServerTime();
+        alert('Đã đặt lại đồng hồ hệ thống về thời gian thực!');
+      } catch (e) {
+        alert('Lỗi đặt lại đồng hồ: ' + e.message);
+      }
+    }
+
+    function updateGlobalClock() {
+      const currentServerMs = getCurrentServerTimeMs();
+      const now = new Date(currentServerMs);
+      const timeStr = now.toLocaleTimeString('vi-VN');
+      const globalClockEl = document.getElementById('globalSystemClock');
+      if (globalClockEl) globalClockEl.textContent = timeStr;
+    }
+    setInterval(updateGlobalClock, 1000);
+
+    function logoutStaff() {
+      localStorage.removeItem('sp_token');
+      localStorage.removeItem('sp_user');
+      window.location.href = '/index.html';
+    }
+
     window.addEventListener('DOMContentLoaded', () => {
       if (!currentToken) {
         window.location.href = '/index.html';
         return;
       }
       document.getElementById('staffName').textContent = currentUser.username || 'staff01';
+      const topStaffEl = document.getElementById('topNavStaffUser');
+      if (topStaffEl) {
+        topStaffEl.textContent = `${currentUser.username || 'staff01'} (${currentUser.role || 'Staff'})`;
+      }
 
+      fetchServerTime();
       initSignalR();
       syncStaffData();
     });
@@ -623,15 +738,17 @@
         const allBookings = bookingsRes.ok ? await bookingsRes.json() : [];
         const lockedCodes = lockedRes.ok ? await lockedRes.json() : [];
 
-        const now = new Date();
+        const nowMs = getCurrentServerTimeMs();
+        const now = new Date(nowMs);
 
         // 1. P1: OVERSTAY
         const overstayList = allBookings.filter(b => {
           if (b.trangThai === 'OVERSTAY') return true;
-          if (b.trangThai === 'PARKED' && new Date(b.thoiGianHenT) < now) {
+          const henDate = parseDateUtc(b.thoiGianHenT);
+          if (b.trangThai === 'PARKED' && henDate && henDate < now) {
             // Kiểm tra hạn kết thúc
             const dur = b.goiThoiLuongGio || 1;
-            const end = new Date(new Date(b.thoiGianHenT).getTime() + dur * 3600000);
+            const end = new Date(henDate.getTime() + dur * 3600000);
             return now > end;
           }
           return false;
@@ -855,9 +972,10 @@
           return;
         }
 
-        const now = new Date();
+        const nowMs = getCurrentServerTimeMs();
+        const now = new Date(nowMs);
         tbody.innerHTML = list.map(v => {
-          const endTime = new Date(v.thoiGianKetThucDuKien);
+          const endTime = parseDateUtc(v.thoiGianKetThucDuKien) || new Date(0);
           const isOverstay = (v.trangThai === 'OVERSTAY') || (now > endTime && v.trangThai === 'PARKED');
           let overstayMinutes = 0;
           let penalty = 0;
@@ -1070,12 +1188,24 @@
       signalrConnection.onreconnected((connectionId) => {
         console.log("SignalR đã kết nối lại:", connectionId);
         updateSignalRBadge('connected');
+        fetchServerTime();
         syncStaffData();
       });
 
       signalrConnection.onclose((error) => {
         console.error("SignalR mất kết nối:", error);
         updateSignalRBadge('disconnected');
+      });
+
+      signalrConnection.on('TimeUpdated', (timeDto) => {
+        if (timeDto && (timeDto.utc || timeDto.serverNow)) {
+          syncServerTime(timeDto.utc || timeDto.serverNow, timeDto.timeScale);
+        }
+      });
+
+      signalrConnection.on('Alert', (alert) => {
+        appendAlertLog(alert.alertType, alert.message);
+        syncStaffData();
       });
 
       signalrConnection.on('AlertRaised', (alertType, message) => {
@@ -1087,7 +1217,14 @@
         syncStaffData();
       });
 
-      signalrConnection.on('OrderStatusUpdated', () => {
+      signalrConnection.on('OrderStatusUpdated', (data) => {
+        if (data && data.serverNow) {
+          syncServerTime(data.serverNow);
+        }
+        syncStaffData();
+      });
+
+      signalrConnection.on('SlotsReload', () => {
         syncStaffData();
       });
 
@@ -1121,7 +1258,8 @@
 
     function formatDateTime(isoStr) {
       if (!isoStr) return '---';
-      const d = new Date(isoStr);
+      const d = parseDateUtc(isoStr);
+      if (!d) return '---';
       return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} ${d.getDate()}/${d.getMonth()+1}`;
     }
   </script>

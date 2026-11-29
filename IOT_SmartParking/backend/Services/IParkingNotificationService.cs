@@ -8,6 +8,7 @@ public interface IParkingNotificationService
     Task NotifySystemLogAsync(string eventType, string level, string message, string source = "BACKEND");
     Task NotifyAlertAsync(string alertType, string message, object? details = null);
     Task NotifyBarrierAsync(string gate, string state);
+    Task NotifyDeviceChangedAsync(string deviceId, string status, DateTime lastUpdate);
     Task NotifyOrderStatusChangedAsync(long orderId, string status, string? message = null, object? details = null);
     Task NotifySummaryUpdatedAsync(object summary);
 }

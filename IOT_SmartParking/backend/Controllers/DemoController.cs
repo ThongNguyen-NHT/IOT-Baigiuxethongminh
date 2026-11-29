@@ -147,6 +147,7 @@ public class DemoController : ControllerBase
     /// Đặt lại thời gian về đồng hồ thật
     /// </summary>
     [HttpPost("time/reset")]
+    [HttpPost("/api/demo/reset-clock")]
     public async Task<IActionResult> ResetTime()
     {
         CheckDemoMode();
@@ -165,6 +166,28 @@ public class DemoController : ControllerBase
             message = "Đã đặt lại thời gian về thời gian thực tế.",
             currentTimeLocal = nowVn.ToString("yyyy-MM-ddTHH:mm:ss+07:00"),
             displayTime = nowVn.ToString("HH:mm:ss dd/MM/yyyy")
+        });
+    }
+
+    /// <summary>
+    /// Lấy thời gian hiện tại của hệ thống (hỗ trợ ScaledTimeProvider và đồng bộ đồng hồ client)
+    /// </summary>
+    [HttpGet("/api/system/time")]
+    [AllowAnonymous]
+    public IActionResult GetSystemTime()
+    {
+        var nowUtc = _timeProvider.GetUtcNow();
+        var nowVn = nowUtc.ToOffset(TimeSpan.FromHours(7));
+
+        return Ok(new
+        {
+            demoMode = _policyOptions.CurrentValue.DemoMode,
+            serverNow = nowUtc.UtcDateTime,
+            serverNowUtc = nowUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            currentTimeLocal = nowVn.ToString("yyyy-MM-ddTHH:mm:ss+07:00"),
+            displayTime = nowVn.ToString("HH:mm:ss dd/MM/yyyy"),
+            timeScale = _timeProvider.TimeScale,
+            offsetMinutes = _timeProvider.ManualOffset.TotalMinutes
         });
     }
 
@@ -196,7 +219,8 @@ public class DemoController : ControllerBase
             foreach (var s in slots)
             {
                 s.TrangThai = "FREE";
-                s.KhoangCachCm = 200m;
+                s.KhoangCachCm = (decimal)(_policyOptions.CurrentValue.SensorMode.Equals("Overhead", StringComparison.OrdinalIgnoreCase)
+                    ? _policyOptions.CurrentValue.SensorHeightCm : 200.0);
                 s.LanCapNhat = now;
             }
 
@@ -275,12 +299,19 @@ public class DemoController : ControllerBase
             });
         }
 
+        var sensorPolicy = _policyOptions.CurrentValue;
+        if (action == "OVERLAP" && SensorDistanceRules.IsOverhead(sensorPolicy))
+        {
+            return BadRequest(new { message = "OVERLAP chính thức không được hỗ trợ với một cảm biến treo trên mỗi ô. Chỉ có thể kiểm thử nghi ngờ đỗ lấn bằng dữ liệu cảm biến; OVERLAP vẫn dành cho SensorMode=Horizontal." });
+        }
+
+        double overheadPark = Math.Max(sensorPolicy.MinValidDistanceCm, sensorPolicy.SensorHeightCm - 150.0);
         double distance = action switch
         {
-            "PARK" or "CAR_ENTER" => 30.0,
+            "PARK" or "CAR_ENTER" => SensorDistanceRules.IsOverhead(sensorPolicy) ? overheadPark : 30.0,
             "OVERLAP" => request.DistanceCm.HasValue && request.DistanceCm.Value > 0 ? request.DistanceCm.Value : 60.0,
-            "LEAVE" or "FREE" => 150.0,
-            _ => 150.0
+            "LEAVE" or "FREE" => SensorDistanceRules.IsOverhead(sensorPolicy) ? sensorPolicy.SensorHeightCm : 150.0,
+            _ => SensorDistanceRules.IsOverhead(sensorPolicy) ? sensorPolicy.SensorHeightCm : 150.0
         };
 
         var updatedSlot = await _gateService.ProcessSlotTelemetryAsync(slotId, distance, "DEMO");
@@ -294,6 +325,23 @@ public class DemoController : ControllerBase
         });
     }
 
+    [HttpGet("sensor-config")]
+    public IActionResult GetSensorConfig()
+    {
+        var p = _policyOptions.CurrentValue;
+        return Ok(new
+        {
+            sensorMode = p.SensorMode,
+            sensorHeightCm = p.SensorHeightCm,
+            minObjectHeightCm = p.MinObjectHeightCm,
+            emptyDistanceToleranceCm = p.EmptyDistanceToleranceCm,
+            minValidDistanceCm = p.MinValidDistanceCm,
+            maxValidDistanceCm = p.MaxValidDistanceCm,
+            emptyDistanceCm = p.SensorHeightCm,
+            parkedDistanceCm = Math.Max(p.MinValidDistanceCm, p.SensorHeightCm - 150.0)
+        });
+    }
+
     /// <summary>
     /// Mô phỏng sự kiện "Xe vào ô" đối với ô ảo A-D (hoặc ô bất kỳ đang ở trạng thái GUIDING)
     /// </summary>
@@ -302,7 +350,7 @@ public class DemoController : ControllerBase
     {
         CheckDemoMode();
         string slotId = (request.SlotId ?? "").Trim().ToUpperInvariant();
-        var updatedSlot = await _gateService.ProcessSlotTelemetryAsync(slotId, 30.0, "DEMO_VIRTUAL");
+        var updatedSlot = await _gateService.ProcessSlotTelemetryAsync(slotId, GetParkedDistanceCm(), "DEMO_VIRTUAL");
 
         return Ok(new
         {
@@ -331,6 +379,13 @@ public class DemoController : ControllerBase
             targetRow = deviceId["esp32_row_".Length..].ToUpperInvariant();
         }
 
+        var dev = await _db.ThietBis.FindAsync(deviceId);
+        if (dev != null)
+        {
+            dev.TrangThai = state;
+            dev.LanCapNhat = now;
+        }
+
         if (state == "OFFLINE")
         {
             if (!string.IsNullOrEmpty(targetRow))
@@ -354,6 +409,7 @@ public class DemoController : ControllerBase
             await _db.SaveChangesAsync();
 
             await _notifier.NotifyAlertAsync("DEVICE_OFFLINE", $"MẤT KẾT NỐI THIẾT BỊ {deviceId.ToUpper()}: {(targetRow != null ? $"Hàng {targetRow} đã chuyển sang UNKNOWN." : "Cổng kiểm soát đã tắt.")}");
+            await _notifier.NotifyDeviceChangedAsync(deviceId, "OFFLINE", now);
             await _notifier.NotifySlotsReloadAsync();
             await _notifier.NotifySystemLogAsync("DEVICE_OFFLINE_LWT", "ERROR", $"Mất điện thiết bị {deviceId}.", "DEMO");
 
@@ -410,6 +466,7 @@ public class DemoController : ControllerBase
                 await _notifier.NotifyAlertAsync("UNAUTHORIZED_PARKING", $"CẢNH BÁO AUDIT: Phát hiện {unauthorizedCount} xe đỗ chui tại {deviceId}!");
             }
 
+            await _notifier.NotifyDeviceChangedAsync(deviceId, "ONLINE", now);
             await _notifier.NotifySlotsReloadAsync();
             await _notifier.NotifySystemLogAsync("DEVICE_ONLINE", "INFO", $"{deviceId} đã online lại. Hoàn tất đối soát ({unauthorizedCount} xe đỗ chui).", "DEMO");
 
@@ -999,6 +1056,20 @@ public class DemoController : ControllerBase
 
             case 8:
             {
+                if (SensorDistanceRules.IsOverhead(_policyOptions.CurrentValue))
+                {
+                    return Ok(new
+                    {
+                        scenarioId = 8,
+                        name = "Đỗ lấn vạch (chỉ Horizontal)",
+                        description = "Không khả dụng ở Overhead: một cảm biến trên cao không xác nhận được OVERLAP chính thức.",
+                        actual = "Đã bỏ qua kịch bản; dùng cảnh báo SUSPECTED_OVERLAP và kiểm tra thực địa.",
+                        expected = "OVERLAP chỉ được kiểm thử với SensorMode=Horizontal.",
+                        passed = false,
+                        skipped = true,
+                        steps = new[] { "Không cập nhật trạng thái ô vì OVERLAP chính thức chưa được hỗ trợ ở Overhead." }
+                    });
+                }
                 // KỊCH BẢN 8: Đỗ lấn ô -> OVERLAP
                 string s1 = "E1";
                 string s2 = "E2";
@@ -1152,7 +1223,7 @@ public class DemoController : ControllerBase
                 var paid = await _orderService.SimulateDemoPaymentAsync(order.MaDon, 2, "Customer");
                 await _gateService.ScanGateInAsync(new GateInScanRequest { EntryCode = paid.EntryCodes.First().MaEntryCode, BienSo = "51H-999.00" });
                 await _gateService.ProcessGateInPassAsync(order.MaDon);
-                await _gateService.ProcessSlotTelemetryAsync(slotId, 30.0, "DEMO"); // PARKED
+                await _gateService.ProcessSlotTelemetryAsync(slotId, GetParkedDistanceCm(), "DEMO"); // PARKED
                 steps.Add($"Xe đỗ vào ô {slotId} (PARKED), gói thời lượng: 1 giờ.");
 
                 // Tua 75 phút (quá hạn 15 phút)
@@ -1349,12 +1420,21 @@ public class DemoController : ControllerBase
         if (slot != null)
         {
             slot.TrangThai = "FREE";
-            slot.KhoangCachCm = 150m;
+            slot.KhoangCachCm = (decimal)(_policyOptions.CurrentValue.SensorMode.Equals("Overhead", StringComparison.OrdinalIgnoreCase)
+                ? _policyOptions.CurrentValue.SensorHeightCm : 150.0);
             slot.LanCapNhat = now;
         }
 
         await _db.SaveChangesAsync();
         _db.ChangeTracker.Clear();
+    }
+
+    private double GetParkedDistanceCm()
+    {
+        var policy = _policyOptions.CurrentValue;
+        return SensorDistanceRules.IsOverhead(policy)
+            ? Math.Max(policy.MinValidDistanceCm, policy.SensorHeightCm - 150.0)
+            : 30.0;
     }
 
     /// <summary>
@@ -1422,6 +1502,43 @@ public class DemoController : ControllerBase
     }
 
     /// <summary>
+    /// Lấy trạng thái hiện tại của 2 barie cổng vào và cổng ra
+    /// </summary>
+    [HttpGet("/api/gate/barrier/status")]
+    [AllowAnonymous]
+    public IActionResult GetBarrierStatus()
+    {
+        return Ok(GateService.GetBarrierStates());
+    }
+
+    /// <summary>
+    /// Lấy danh sách 20 cảnh báo gần nhất (WARNING và ERROR) từ NhatKyHeThong
+    /// </summary>
+    [HttpGet("/api/system/alerts")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetSystemAlerts([FromQuery] int limit = 20)
+    {
+        int take = Math.Clamp(limit, 1, 100);
+        var alerts = await _db.NhatKyHeThongs.AsNoTracking()
+            .Where(x => x.MucDo == "WARNING" || x.MucDo == "ERROR" || x.MucDo == "CRITICAL")
+            .OrderByDescending(x => x.ThoiGianGhiNhan)
+            .Take(take)
+            .Select(x => new
+            {
+                id = x.MaNhatKy,
+                alertType = x.LoaiSuKien,
+                level = x.MucDo,
+                message = x.NoiDung,
+                source = x.NguonSuKien,
+                time = x.ThoiGianGhiNhan.ToString("HH:mm:ss dd/MM/yyyy"),
+                timestamp = x.ThoiGianGhiNhan
+            })
+            .ToListAsync();
+
+        return Ok(alerts);
+    }
+
+    /// <summary>
     /// Điều khiển barie thủ công từ trang Admin hoặc Demo
     /// </summary>
     [HttpPost("/api/gate/barrier/control")]
@@ -1439,6 +1556,8 @@ public class DemoController : ControllerBase
         });
 
         await _mqtt.PublishAsync(topic, payload);
+
+        GateService.RecordBarrierState(gate, action, action);
 
         _db.NhatKyHeThongs.Add(new NhatKyHeThong
         {
@@ -1482,6 +1601,8 @@ public class DemoController : ControllerBase
             query = query.Where(d => d.TrangThai == s);
         }
 
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+
         var list = await query
             .OrderByDescending(d => d.ThoiGianDat)
             .Take(100)
@@ -1498,6 +1619,7 @@ public class DemoController : ControllerBase
                 hanThanhToan = d.HanThanhToan,
                 hanCheckIn = d.HanCheckIn,
                 hanDoVaoO = d.HanDoVaoO,
+                serverNow = nowUtc,
                 viTris = d.DonDatChoViTris.Select(v => v.MaViTri).ToList(),
                 bienSos = d.DonDatChoViTris.Select(v => v.BienSo).ToList(),
                 entryCode = d.MaVaoCongs.FirstOrDefault(c => c.TrangThai == "ACTIVE" || c.TrangThai == "ENTERED") != null

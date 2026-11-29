@@ -29,6 +29,7 @@ public class BookingResponseDto
     public DateTime? HanThanhToan { get; set; }
     public DateTime? HanCheckIn { get; set; }
     public DateTime? HanDoVaoO { get; set; }
+    public DateTime ServerNow { get; set; }
     public int SoLanGiaHan { get; set; }
     public string? MaGiaoDichDuyNhat { get; set; }
     public List<string> DanhSachViTri { get; set; } = new();

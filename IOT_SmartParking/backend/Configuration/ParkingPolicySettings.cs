@@ -25,7 +25,16 @@ public class ParkingPolicySettings
     public string MqttTopicPrefix { get; set; } = "dacn-smartparking/lot1";
     public double OccupiedMaxCm { get; set; } = 40.0;
     public double PartialMaxCm { get; set; } = 80.0;
+    public string SensorMode { get; set; } = "Overhead";
+    public double SensorHeightCm { get; set; } = 250.0;
+    public double MinObjectHeightCm { get; set; } = 80.0;
+    public double EmptyDistanceToleranceCm { get; set; } = 10.0;
+    public double MinValidDistanceCm { get; set; } = 2.0;
+    public double MaxValidDistanceCm { get; set; } = 400.0;
+    public double MinVehicleHeightCm { get; set; } = 100.0;
+    public double MaxVehicleHeightCm { get; set; } = 230.0;
     public int OverlapWindowSec { get; set; } = 30;
+    public int DeviceGraceSec { get; set; } = 30; // Thời gian chờ (giây) trước khi đánh dấu ô UNKNOWN khi nhận LWT OFFLINE lúc khởi động
     public bool DemoMode { get; set; } = false;
     public double TimeScale { get; set; } = 1.0;
 
