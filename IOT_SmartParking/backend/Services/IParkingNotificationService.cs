@@ -11,4 +11,5 @@ public interface IParkingNotificationService
     Task NotifyDeviceChangedAsync(string deviceId, string status, DateTime lastUpdate);
     Task NotifyOrderStatusChangedAsync(long orderId, string status, string? message = null, object? details = null);
     Task NotifySummaryUpdatedAsync(object summary);
+    Task NotifyBoundaryUpdatedAsync(object boundary);
 }

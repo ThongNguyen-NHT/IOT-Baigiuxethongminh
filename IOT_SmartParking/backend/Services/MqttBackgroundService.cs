@@ -27,6 +27,24 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
     private static readonly ConcurrentDictionary<string, (double DistanceCm, DateTime Timestamp)> _recentSlotReadings = new();
     private static readonly ConcurrentDictionary<string, (string Status, DateTime Timestamp)> _recentOverheadStateChanges = new();
     private static readonly ConcurrentDictionary<string, (string Type, DateTime Timestamp)> _recentSensorAlerts = new();
+    public sealed record BoundarySnapshot(string Boundary, string LeftSlot, string RightSlot, double DistanceCm, bool HasObject, DateTime UpdatedAtUtc);
+    public enum BoundaryOutcome { Clear, ObjectOnLine, Overlap }
+    public static BoundaryOutcome ClassifyBoundary(bool hasObject, string leftStatus, string rightStatus)
+    {
+        if (!hasObject) return BoundaryOutcome.Clear;
+        return leftStatus is "OCCUPIED" or "OVERLAP" || rightStatus is "OCCUPIED" or "OVERLAP" ? BoundaryOutcome.Overlap : BoundaryOutcome.ObjectOnLine;
+    }
+    private static readonly ConcurrentDictionary<string, BoundarySnapshot> _boundaryStates = new(StringComparer.OrdinalIgnoreCase);
+    public static IReadOnlyCollection<BoundarySnapshot> GetBoundaryStates() => _boundaryStates.Values.OrderBy(x => x.Boundary).ToArray();
+    public static void ClearBoundaryStates() => _boundaryStates.Clear();
+
+    public async Task ProcessBoundaryForDemoAsync(string boundaryId, bool hasObject, double distanceCm)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var policy = _policyOptions?.CurrentValue ?? new ParkingPolicySettings();
+        string payload = JsonSerializer.Serialize(new { boundary = boundaryId, distanceCm, hasObject, stableForMs = policy.BoundaryDebounceSec * 1000.0, eventId = $"DEMO-{boundaryId}-{DateTime.UtcNow.Ticks}" });
+        await HandleBoundaryStateAsync(scope, $"boundary/{boundaryId}/state", payload);
+    }
     private static readonly ConcurrentDictionary<string, DateTime> _onlineDevicesInSession = new(StringComparer.OrdinalIgnoreCase);
     private static readonly int[] ReconnectBackoffs = { 1, 2, 5, 10, 30 };
 
@@ -256,6 +274,7 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
             $"{prefix}/gate/+/event",
             $"{prefix}/checkpoint/+/event",
             $"{prefix}/slot/+/state",
+            $"{prefix}/boundary/+/state",
             $"{prefix}/device/+/status",
             $"{prefix}/resync",
             $"{prefix}/alert"
@@ -356,6 +375,12 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
             return;
         }
 
+        if (topicName.StartsWith("boundary/", StringComparison.OrdinalIgnoreCase) && topicName.EndsWith("/state", StringComparison.OrdinalIgnoreCase))
+        {
+            await HandleBoundaryStateAsync(scope, topicName, payload);
+            return;
+        }
+
         if (topicName.StartsWith("device/") && topicName.EndsWith("/status"))
         {
             await HandleDeviceStatusAsync(scope, topicName, payload);
@@ -378,10 +403,7 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
     }
     catch (Exception ex)
     {
-        _logger.LogError(
-            ex,
-            "MQTT processing failed: {Topic}",
-            topicName);
+        _logger.LogError(ex, "MQTT processing failed: {Topic}", topicName);
     }
     finally
     {
@@ -389,6 +411,111 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
     }
 }
 
+    private async Task HandleBoundaryStateAsync(IServiceScope scope, string topicName, string payload)
+    {
+        try
+        {
+            var policy = _policyOptions?.CurrentValue ?? new ParkingPolicySettings();
+            if (!policy.BoundarySensorsEnabled) return;
+            var parts = topicName.Split('/');
+            if (parts.Length != 3 || parts[1].Length != 3 || !parts[1].StartsWith('B') || !char.IsDigit(parts[1][1]) || !char.IsDigit(parts[1][2]))
+            { _logger.LogWarning("Bỏ qua boundary topic không hợp lệ: {Topic}", topicName); return; }
+            int boundaryIndex = parts[1][1] - '0';
+            if (boundaryIndex is < 1 or > 7 || parts[1][2] - '0' != boundaryIndex + 1)
+            { _logger.LogWarning("Bỏ qua boundary topic không hợp lệ: {Topic}", topicName); return; }
+
+            using var doc = JsonDocument.Parse(payload);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("distanceCm", out var distanceProp) || !distanceProp.TryGetDouble(out double distance) || !double.IsFinite(distance) || distance < policy.MinValidDistanceCm || distance > policy.MaxValidDistanceCm ||
+                !root.TryGetProperty("hasObject", out var objectProp) || objectProp.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            { _logger.LogWarning("Bỏ qua boundary payload không hợp lệ: {Topic}", topicName); return; }
+            double stableForMs = root.TryGetProperty("stableForMs", out var stableProp) && stableProp.TryGetDouble(out double stable) ? stable : 0;
+            if (stableForMs < policy.BoundaryDebounceSec * 1000.0) return;
+
+            string boundary = $"B{boundaryIndex}";
+            string leftId = $"E{boundaryIndex}";
+            string rightId = $"E{boundaryIndex + 1}";
+            var db = scope.ServiceProvider.GetRequiredService<SmartParkingDbContext>();
+            var left = await db.ViTriDoXes.FindAsync(leftId);
+            var right = await db.ViTriDoXes.FindAsync(rightId);
+            if (left == null || right == null) { _logger.LogWarning("Boundary {Boundary} tham chiếu ô không tồn tại", boundary); return; }
+
+            var snapshot = new BoundarySnapshot(boundary, leftId, rightId, distance, objectProp.GetBoolean(), DateTime.UtcNow);
+            bool hadObject = _boundaryStates.TryGetValue(boundary, out var prior) && prior.HasObject;
+            bool boundaryStateChanged = prior == null || prior.HasObject != snapshot.HasObject;
+            _boundaryStates[boundary] = snapshot;
+            var notifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
+            if (notifier != null) await notifier.NotifyBoundaryUpdatedAsync(snapshot);
+            if (!boundaryStateChanged) return;
+
+            string prefix = _settings.TopicPrefix.TrimEnd('/');
+            if (snapshot.HasObject)
+            {
+                bool leftOccupied = left.TrangThai == "OCCUPIED";
+                bool rightOccupied = right.TrangThai == "OCCUPIED";
+                var outcome = ClassifyBoundary(true, left.TrangThai, right.TrangThai);
+                if (outcome == BoundaryOutcome.Overlap)
+                {
+                    foreach (var slot in new[] { left, right })
+                    {
+                        if (!ViTriDoXe.IsValidStatus("OVERLAP")) { _logger.LogWarning("Bỏ qua trạng thái không hợp lệ OVERLAP tại {Slot}", slot.MaViTri); continue; }
+                        if (slot.TrangThai != "OVERLAP")
+                        {
+                            string old = slot.TrangThai;
+                            slot.TrangThai = "OVERLAP";
+                            slot.LanCapNhat = snapshot.UpdatedAtUtc;
+                            db.LichSuCamBiens.Add(new LichSuCamBien { MaViTri = slot.MaViTri, KhoangCachCm = slot.KhoangCachCm ?? (decimal)distance, TrangThaiCu = old, TrangThaiMoi = "OVERLAP", ThoiGianGhiNhan = snapshot.UpdatedAtUtc });
+                        }
+                        if (notifier != null) await notifier.NotifySlotChangedAsync(slot.MaViTri, "OVERLAP", slot.KhoangCachCm);
+                        await PublishAsync($"{prefix}/slot/{slot.MaViTri}/cmd", "YELLOW", retain: false);
+                    }
+                    string message = $"Cảm biến ranh giới {boundary} thấy vật ổn định; ô {leftId} {(leftOccupied ? "có xe" : "trống")}, ô {rightId} {(rightOccupied ? "có xe" : "trống")}. Ghi nhận OVERLAP cho hai ô kề.";
+                    db.NhatKyHeThongs.Add(new NhatKyHeThong { LoaiSuKien = "BOUNDARY_OVERLAP", NguonSuKien = "ESP32", MucDo = "WARNING", NoiDung = message });
+                    await PublishAsync($"{prefix}/alert", JsonSerializer.Serialize(new { source = "BACKEND", @event = "BOUNDARY_OVERLAP", boundary, between = new[] { leftId, rightId }, message }), retain: false);
+                    if (notifier != null) await notifier.NotifyAlertAsync("BOUNDARY_OVERLAP", message);
+                    await db.SaveChangesAsync();
+                    if (notifier != null) await notifier.NotifySlotsReloadAsync();
+                }
+                else if (outcome == BoundaryOutcome.ObjectOnLine && !hadObject)
+                {
+                    string message = $"Có vật trên vạch {boundary} giữa hai ô đang trống ({leftId}, {rightId}); chưa kết luận xe lấn ô.";
+                    db.NhatKyHeThongs.Add(new NhatKyHeThong { LoaiSuKien = "OBJECT_ON_LINE", NguonSuKien = "ESP32", MucDo = "WARNING", NoiDung = message });
+                    await db.SaveChangesAsync();
+                    await PublishAsync($"{prefix}/alert", JsonSerializer.Serialize(new { source = "BACKEND", @event = "OBJECT_ON_LINE", boundary, between = new[] { leftId, rightId }, message }), retain: false);
+                    if (notifier != null) await notifier.NotifyAlertAsync("OBJECT_ON_LINE", message);
+                }
+                return;
+            }
+
+            if (hadObject)
+            {
+                foreach (var slot in new[] { left, right })
+                {
+                    if (slot.TrangThai != "OVERLAP") continue;
+                    bool stillCoveredByNeighbor = _boundaryStates.Values.Any(other => other.HasObject && other.Boundary != boundary && (other.LeftSlot == slot.MaViTri || other.RightSlot == slot.MaViTri));
+                    if (stillCoveredByNeighbor) continue;
+                    var reading = SensorDistanceRules.Evaluate(policy, (double)(slot.KhoangCachCm ?? (decimal)policy.SensorHeightCm), slot.BaselineCm.HasValue ? (double)slot.BaselineCm.Value : null);
+                    string resolved = reading.IsValid ? reading.Status : "UNKNOWN";
+                    if (slot.TrangThai is "GUIDING" or "BOOKED" or "BOOKED_FUTURE" or "HELD") resolved = slot.TrangThai;
+                    if (!ViTriDoXe.IsValidStatus(resolved)) { _logger.LogWarning("Bỏ qua trạng thái không hợp lệ '{Status}' khi gỡ boundary {Boundary}", resolved, boundary); continue; }
+                    string old = slot.TrangThai;
+                    slot.TrangThai = resolved;
+                    slot.LanCapNhat = snapshot.UpdatedAtUtc;
+                    db.LichSuCamBiens.Add(new LichSuCamBien { MaViTri = slot.MaViTri, KhoangCachCm = slot.KhoangCachCm ?? (decimal)distance, TrangThaiCu = old, TrangThaiMoi = resolved, ThoiGianGhiNhan = snapshot.UpdatedAtUtc });
+                    if (notifier != null) await notifier.NotifySlotChangedAsync(slot.MaViTri, resolved, slot.KhoangCachCm);
+                    await PublishAsync($"{prefix}/slot/{slot.MaViTri}/cmd", resolved == "OCCUPIED" ? "RED" : "GREEN", retain: false);
+                }
+                db.NhatKyHeThongs.Add(new NhatKyHeThong { LoaiSuKien = "BOUNDARY_RESOLVED", NguonSuKien = "ESP32", MucDo = "INFO", NoiDung = $"Vật đã rời vạch {boundary}; hai ô được đối soát theo cảm biến giữa ô." });
+                await db.SaveChangesAsync();
+                if (notifier != null) { await notifier.NotifySlotsReloadAsync(); await notifier.NotifyAlertAsync("BOUNDARY_RESOLVED", $"Vật đã rời vạch {boundary}."); }
+                await PublishAsync($"{prefix}/alert", JsonSerializer.Serialize(new { source = "BACKEND", @event = "BOUNDARY_RESOLVED", boundary, resolved = true }), retain: false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Bỏ qua lỗi boundary {Topic}: {Message}", topicName, ex.Message);
+        }
+    }
     private async Task HandleGateEventAsync(IServiceScope scope, string topicName, string payload)
     {
         var parts = topicName.Split('/');
@@ -553,6 +680,8 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
                 _logger.LogWarning("Không tìm thấy ô đỗ {SlotId} trong cơ sở dữ liệu.", slotId);
                 return;
             }
+
+            reading = SensorDistanceRules.Evaluate(policy, distanceCm, slot.BaselineCm.HasValue ? (double)slot.BaselineCm.Value : null);
 
             DateTime now = DateTime.UtcNow;
             _recentSlotReadings[slotId] = (distanceCm, now);

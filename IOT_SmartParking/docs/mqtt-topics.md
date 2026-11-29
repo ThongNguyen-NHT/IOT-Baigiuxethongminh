@@ -239,3 +239,9 @@ Khi đổi hợp đồng hoặc sau các đợt chạy thử nghiệm, Broker c�
    python tools/clean_retained_mqtt.py --broker broker.hivemq.com --prefix dacn-smartparking/lot1 --all
    ```
 *Cơ chế kỹ thuật*: Script sẽ subscribe `{prefix}/#`, thu thập mọi topic có `retain=True`, sau đó publish một payload rỗng (`len = 0`) với cờ `retain=True` lên topic đó để Broker xóa vĩnh viễn khỏi bộ nhớ theo chuẩn MQTT v3.1.1/v5.0.
+
+## Cảm biến ranh giới hàng E
+
+- `{prefix}/boundary/{id}/state` — board hàng E gửi trạng thái ranh giới B12..B78, payload gồm `boundary`, `between`, `distanceCm`, `hasObject`, `stableForMs`, `eventId`. Retained QoS 1 như trạng thái ô; snapshot chứa cả ranh giới.
+- Backend subscribe `boundary/+/state`, cập nhật RAM và SignalR `BoundaryUpdated`; API đọc `GET /api/boundaries`. Lệnh đổi LED (`slot/{id}/cmd`) và alert vẫn không retained.
+- Cảm biến ranh giới có vật cùng trạng thái ổn định với ô giữa: nếu một hoặc hai ô kề OCCUPIED, hai ô được ghi `OVERLAP`; nếu cả hai trống, chỉ phát `OBJECT_ON_LINE`. Khi cảm biến ranh giới CLEAR, backend khôi phục từ khoảng cách hai cảm biến giữa ô.

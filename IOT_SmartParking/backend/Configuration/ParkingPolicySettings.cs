@@ -33,6 +33,9 @@ public class ParkingPolicySettings
     public double MaxValidDistanceCm { get; set; } = 400.0;
     public double MinVehicleHeightCm { get; set; } = 100.0;
     public double MaxVehicleHeightCm { get; set; } = 230.0;
+    public double BaselineToleranceCm { get; set; } = 15.0;
+    public int BoundaryDebounceSec { get; set; } = 8;
+    public bool BoundarySensorsEnabled { get; set; } = true;
     public int OverlapWindowSec { get; set; } = 30;
     public int DeviceGraceSec { get; set; } = 30; // Thời gian chờ (giây) trước khi đánh dấu ô UNKNOWN khi nhận LWT OFFLINE lúc khởi động
     public bool DemoMode { get; set; } = false;

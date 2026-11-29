@@ -180,4 +180,10 @@ public class ParkingNotificationService : IParkingNotificationService
             _logger.LogWarning(ex, "Lỗi gửi SignalR SummaryUpdated");
         }
     }
+
+    public async Task NotifyBoundaryUpdatedAsync(object boundary)
+    {
+        try { await _hubContext.Clients.All.SendAsync("BoundaryUpdated", boundary); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Lỗi gửi SignalR BoundaryUpdated"); }
+    }
 }

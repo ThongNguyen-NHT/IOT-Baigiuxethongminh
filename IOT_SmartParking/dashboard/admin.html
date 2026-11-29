@@ -1200,7 +1200,10 @@
 
       document.getElementById('modalSlotBody').innerHTML = `
         <p>• Trạng thái: <b style="color:var(--color-${s.trangThai.toLowerCase()});">${s.trangThai}</b></p>
-        <p>• Khoảng cách cảm biến: <b>${s.khoangCachCm ?? 200} cm</b></p>
+        <p>• Khoảng cách từ cảm biến xuống: <b>${s.khoangCachCm ?? 250} cm</b></p>
+        <p>• Baseline hiệu chuẩn: <b>${s.baselineCm ?? 'mặc định SensorHeightCm'} cm</b></p>
+        ${s.trangThai === 'FREE' ? `<button class="btn-action" onclick="calibrateSlot('${s.maViTri}')">Hiệu chuẩn ô (10 mẫu)</button>` : ''}
+        <small>Chiều cao vật = SensorHeightCm − distanceCm.</small>
         <p>• Cập nhật lần cuối: <b>${s.lanCapNhat ? (parseDateUtc(s.lanCapNhat)?.toLocaleTimeString('vi-VN') || '---') : '---'}</b></p>
         ${bookingHtml}
       `;
@@ -1209,6 +1212,21 @@
 
     function closeSlotModal() {
       document.getElementById('slotModal').style.display = 'none';
+    }
+
+    async function calibrateSlot(slotId) {
+      const raw = prompt(`Nhập đúng 10 số đo cm, phân cách bằng dấu phẩy (ô ${slotId} phải FREE):`, '250,250,250,250,250,250,250,250,250,250');
+      if (raw === null) return;
+      const samplesCm = raw.split(',').map(value => Number(value.trim()));
+      if (samplesCm.length !== 10 || samplesCm.some(value => !Number.isFinite(value))) return alert('Cần nhập đúng 10 số đo hợp lệ.');
+      try {
+        const response = await authFetch(`/api/slots/${encodeURIComponent(slotId)}/calibrate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ samplesCm }) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || 'Hiệu chuẩn thất bại.');
+        alert(`Đã lưu baseline ${data.baselineCm} cm cho ${slotId}.`);
+        closeSlotModal();
+        await loadSlots();
+      } catch (error) { alert(error.message); }
     }
 
     // Tải thông tin 6 board vi điều khiển

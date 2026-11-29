@@ -77,6 +77,10 @@ BEGIN
 END;
 GO
 
+IF COL_LENGTH('dbo.ViTriDoXe', 'BaselineCm') IS NULL
+    ALTER TABLE dbo.ViTriDoXe ADD BaselineCm DECIMAL(8,2) NULL;
+GO
+
 /* ============================================================
    BANG 3: DUONG DAN DEN NEOPIXEL (MAPPING CHO 40 O)
    ============================================================ */

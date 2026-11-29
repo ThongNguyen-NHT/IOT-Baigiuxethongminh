@@ -10,7 +10,7 @@ Cập nhật gần nhất: 2026-11-29
 - [x] P3 — Ứng dụng khách
 - [x] P4 — Máy quét cổng
 - [x] P5 — Phần cứng ảo
-- [ ] P7 — Cảm biến ranh giới hàng E
+- [x] P7 — Cảm biến ranh giới hàng E
 - [ ] P6 — Nhân viên và quản trị
 - [ ] P8 — Mô phỏng 2D
 - [ ] P9 — Tài liệu
@@ -91,4 +91,12 @@ Cập nhật gần nhất: 2026-11-29
 - Test `HardwareSimulation_GuardsRowEOnlyWhileWokwiIsOnline`: bốn tổ hợp E online/offline, A online, slot rỗng. Build 0 warning/error; test 55 pass, 4 SQL skipped. JS page qua `node --check`.
 - Evidence: `docs/evidence/P5-hardware.md`.
 
-### P7 — Đang thực hiện
+### P7 — Hoàn tất
+
+- SensorMode Overhead với baseline riêng từng ô, hiệu chuẩn 10 mẫu, dung sai 15 cm; Horizontal còn hỗ trợ.
+- Hàng E firmware có 8 cảm biến giữa ô và 7 cảm biến vạch; ranh giới debounce 8 giây, retained state và snapshot. Cập nhật `wokwi/row_e/diagram.json`, firmware gate/row_e đã build và chép vào thư mục Wokwi.
+- Backend xử lý trạng thái vạch, cảnh báo vật trên vạch/đỗ lấn nghi ngờ, cập nhật OVERLAP trong hai ô khi cảm biến vạch ổn định; chỉ dùng 9 trạng thái hợp lệ. Có API `/api/boundaries`, hiệu chuẩn ô/hàng và demo boundary.
+- Simulator có lệnh `boundary` và scenario 6. Test mặc định: 68 passed, 0 failed, 5 SQL skipped; SQL Server thật `QL_BAIGIUXE_IOT_TEST`: 73 passed, 0 failed, 0 skipped.
+- `dotnet build` API và simulator: 0 warning, 0 error. `pio run` đủ gate,row_a..row_e: 6 succeeded. Không chạy Wokwi.
+- Quyết định: sensor boundary báo OVERLAP chính thức chỉ ở hàng E có phần cứng boundary; Overhead các hàng khác không suy luận OVERLAP từ khoảng cách.
+- Evidence: `docs/evidence/P7-sensors.md`.

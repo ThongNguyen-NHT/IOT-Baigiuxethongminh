@@ -955,7 +955,7 @@ public class GateService
         }
 
         string oldStatus = slot.TrangThai;
-        var sensorReading = SensorDistanceRules.Evaluate(Policy, distanceCm);
+        var sensorReading = SensorDistanceRules.Evaluate(Policy, distanceCm, slot.BaselineCm.HasValue ? (double)slot.BaselineCm.Value : null);
         if (!sensorReading.IsValid)
             throw new ArgumentOutOfRangeException(nameof(distanceCm), $"Khoảng cách cảm biến phải trong khoảng {Policy.MinValidDistanceCm}..{Policy.MaxValidDistanceCm} cm.");
         string newStatus;

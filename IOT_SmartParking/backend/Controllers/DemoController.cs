@@ -22,6 +22,12 @@ public class DemoSlotStateRequest
     public double? DistanceCm { get; set; }
 }
 
+public sealed class DemoBoundaryStateRequest
+{
+    public bool HasObject { get; set; }
+    public double DistanceCm { get; set; } = 120;
+}
+
 public class DemoPowerRequest
 {
     public string DeviceId { get; set; } = "esp32_row_e";
@@ -63,6 +69,7 @@ public class DemoController : ControllerBase
     private readonly GateService _gateService;
     private readonly ParkingOrderService _orderService;
     private readonly ILogger<DemoController> _logger;
+    private readonly MqttBackgroundService? _mqttBackgroundService;
 
     public DemoController(
         SmartParkingDbContext db,
@@ -73,7 +80,8 @@ public class DemoController : ControllerBase
         IMqttPublisher mqtt,
         GateService gateService,
         ParkingOrderService orderService,
-        ILogger<DemoController> logger)
+        ILogger<DemoController> logger,
+        MqttBackgroundService? mqttBackgroundService = null)
     {
         _db = db;
         _timeProvider = timeProvider;
@@ -84,6 +92,7 @@ public class DemoController : ControllerBase
         _gateService = gateService;
         _orderService = orderService;
         _logger = logger;
+        _mqttBackgroundService = mqttBackgroundService;
     }
 
     private void CheckDemoMode()
@@ -358,6 +367,23 @@ public class DemoController : ControllerBase
             .ToListAsync();
         var response = devices.Select(d => new { d.deviceId, d.row, d.type, d.status, d.isVirtual, d.lastSeen, isWokwiLive = d.deviceId == "esp32_row_e" && MqttBackgroundService.IsDeviceOnlineInSession(d.deviceId) });
         return Ok(response);
+    }
+
+    [HttpGet("/api/boundaries")]
+    [AllowAnonymous]
+    public IActionResult GetBoundaries() => Ok(MqttBackgroundService.GetBoundaryStates());
+
+    [HttpPost("boundary/{id}")]
+    public async Task<IActionResult> DemoBoundaryState(string id, [FromBody] DemoBoundaryStateRequest request)
+    {
+        CheckDemoMode();
+        string boundary = id.Trim().ToUpperInvariant();
+        if (_mqttBackgroundService == null) return StatusCode(503, new { message = "Boundary service chưa sẵn sàng." });
+        if (MqttBackgroundService.IsDeviceOnlineInSession("esp32_row_e"))
+            return Conflict(new { message = "Hàng E đang do Wokwi điều khiển. Tắt board Wokwi hoặc dùng thanh trượt thật để thay đổi cảm biến." });
+        try { await _mqttBackgroundService.ProcessBoundaryForDemoAsync(boundary, request.HasObject, request.DistanceCm); }
+        catch (Exception ex) { return BadRequest(new { message = ex.Message }); }
+        return Ok(new { success = true, boundary, request.HasObject, request.DistanceCm, state = MqttBackgroundService.GetBoundaryStates().FirstOrDefault(x => x.Boundary == boundary) });
     }
 
     /// <summary>

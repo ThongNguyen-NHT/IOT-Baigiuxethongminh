@@ -10,7 +10,7 @@ public static class SensorDistanceRules
     public static bool IsOverhead(ParkingPolicySettings policy) =>
         string.Equals(policy.SensorMode, "Overhead", StringComparison.OrdinalIgnoreCase);
 
-    public static SensorDistanceResult Evaluate(ParkingPolicySettings policy, double distanceCm)
+    public static SensorDistanceResult Evaluate(ParkingPolicySettings policy, double distanceCm, double? baselineCm = null)
     {
         if (!double.IsFinite(distanceCm) || distanceCm < policy.MinValidDistanceCm || distanceCm > policy.MaxValidDistanceCm)
             return new(false, "", null, null);
@@ -22,8 +22,9 @@ public static class SensorDistanceRules
             return new(true, status, null, null);
         }
 
-        double objectHeight = policy.SensorHeightCm - distanceCm;
-        double occupiedDistance = policy.SensorHeightCm - policy.MinObjectHeightCm;
+        double baseline = baselineCm is > 0 ? baselineCm.Value : policy.SensorHeightCm;
+        double objectHeight = baseline - distanceCm;
+        double occupiedDistance = baseline - policy.MinObjectHeightCm;
         if (distanceCm <= occupiedDistance)
         {
             if (objectHeight < policy.MinVehicleHeightCm)
@@ -32,9 +33,9 @@ public static class SensorDistanceRules
             return new(true, "OCCUPIED", objectHeight, alert);
         }
 
-        bool nearEmpty = Math.Abs(distanceCm - policy.SensorHeightCm) <= policy.EmptyDistanceToleranceCm;
+        bool nearEmpty = Math.Abs(distanceCm - baseline) <= policy.EmptyDistanceToleranceCm;
         string? emptyAlert = nearEmpty ? null
-            : distanceCm > policy.SensorHeightCm + policy.EmptyDistanceToleranceCm ? "SENSOR_DISTANCE_ANOMALY"
+            : distanceCm > baseline + policy.EmptyDistanceToleranceCm ? "SENSOR_DISTANCE_ANOMALY"
             : "SLOT_OBJECT_DETECTED";
         return new(true, "FREE", objectHeight > 0 ? objectHeight : null, emptyAlert);
     }

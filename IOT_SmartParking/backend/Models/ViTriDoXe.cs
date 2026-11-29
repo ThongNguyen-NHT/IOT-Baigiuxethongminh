@@ -37,6 +37,8 @@ public class ViTriDoXe
 
     public decimal? KhoangCachCm { get; set; }
 
+    public decimal? BaselineCm { get; set; }
+
     public DateTime LanCapNhat { get; set; } = DateTime.UtcNow;
 
     [Timestamp]

@@ -120,13 +120,14 @@ public class Program
     {
         Console.WriteLine("\nDANH SÁCH LỆNH CÓ THỂ THỰC HIỆN:");
         Console.WriteLine($"  1. state <slotId> <distanceCm>        : Gửi khoảng cách {(SensorModeOverhead ? "từ cảm biến trên cao xuống" : "tới vật theo phương ngang")} (ví dụ: state E1 {(SensorModeOverhead ? ParkedDistanceCm : 30.5)})");
+        Console.WriteLine("  2. boundary <B12..B78> <distanceCm>  : Gửi cảm biến ranh giới (ví dụ: boundary B34 120)");
         Console.WriteLine("  2. pass <orderId>                     : Xe qua cổng vào barie (PASS|orderId)");
         Console.WriteLine("  3. leave <orderId>                    : Xe qua cổng ra barie (LEAVE|orderId)");
         Console.WriteLine("  4. checkpoint <cpId> [orderId]        : Xe qua checkpoint nội bộ (ví dụ: checkpoint CP1 101)");
         Console.WriteLine("  5. status <deviceId> <ONLINE|OFFLINE> : Gửi trạng thái LWT (ví dụ: status esp32_lot1 OFFLINE)");
         Console.WriteLine("  6. resync                             : Gửi yêu cầu resync đồng bộ dữ liệu");
         Console.WriteLine("  7. snapshot                           : Gửi snapshot cảm biến toàn bộ các ô hàng E");
-        Console.WriteLine("  8. scenario <1|2|3|4|5>               : Chạy kịch bản tự động:");
+        Console.WriteLine("  8. scenario <1|2|3|4|5|6>             : Chạy kịch bản tự động:");
         Console.WriteLine("       - scenario 1: Xe vào bình thường (Pass cổng -> Checkpoint -> Vào ô)");
         Console.WriteLine(SensorModeOverhead
             ? "       - scenario 2: Hai ô kề cùng OCCUPIED (cảnh báo nghi ngờ đỗ lấn; không ghi OVERLAP)"
@@ -134,6 +135,7 @@ public class Program
         Console.WriteLine("       - scenario 3: Mất điện (LWT OFFLINE) rồi online lại (ONLINE + Resync)");
         Console.WriteLine("       - scenario 4: Bãi đông xe (Gate HOLD) và tự mở lại khi xe vào ô");
         Console.WriteLine("       - scenario 5: Ma trận cự ly E1 (30, 60, 75, 150, 200, -1, NaN)");
+        Console.WriteLine("       - scenario 6: Xe E3, vật trên vạch B34 rồi xóa vạch");
         Console.WriteLine("  9. clear-retained                     : Xóa sạch toàn bộ tin nhắn retained dưới prefix");
         Console.WriteLine("  Chế độ mặc định: Overhead (250cm); đặt SMARTPARKING_SENSOR_MODE=Horizontal để kiểm thử ngưỡng cũ.");
         Console.WriteLine("  help                                  : Xem lại trợ giúp");
@@ -168,6 +170,15 @@ public class Program
                         return;
                     }
                     await PublishStateAsync(slotId, dist);
+                    break;
+
+                case "boundary":
+                    if (parts.Length < 3 || !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double boundaryDistance))
+                    {
+                        Console.WriteLine("Cú pháp: boundary <B12..B78> <distanceCm> (ví dụ: boundary B34 120)");
+                        return;
+                    }
+                    await PublishBoundaryStateAsync(parts[1].ToUpperInvariant(), boundaryDistance);
                     break;
 
                 case "pass":
@@ -237,6 +248,28 @@ public class Program
             });
         await PublishAsync(topic, payload, retain: true);
         Console.WriteLine($"[SIM -> MQTT] Gửi trạng thái ô: {topic} => {payload}");
+    }
+
+    public static async Task PublishBoundaryStateAsync(string boundaryId, double distanceCm)
+    {
+        string boundary = boundaryId.Trim().ToUpperInvariant();
+        if (boundary.Length != 3 || boundary[0] != 'B' || boundary[1] is < '1' or > '7' || boundary[2] - '0' != boundary[1] - '0' + 1)
+            throw new ArgumentException("Boundary phải là một trong B12, B23, B34, B45, B56, B67, B78.");
+        int firstSlot = boundary[1] - '0';
+        string left = $"E{firstSlot}";
+        string right = $"E{firstSlot + 1}";
+        string topic = $"{_prefix}/boundary/{boundary}/state";
+        string payload = JsonSerializer.Serialize(new
+        {
+            boundary,
+            between = new[] { left, right },
+            distanceCm = double.IsFinite(distanceCm) ? Math.Round(distanceCm, 1) : 0,
+            hasObject = double.IsFinite(distanceCm) && distanceCm < SensorHeightCm - 80.0,
+            stableForMs = 8000,
+            eventId = $"SIM-{boundary}-{Guid.NewGuid():N}"
+        });
+        await PublishAsync(topic, payload, retain: true);
+        Console.WriteLine($"[SIM -> MQTT] Boundary {boundary}: {topic} => {payload}");
     }
 
     public static async Task PublishGateInPassAsync()
@@ -377,8 +410,19 @@ public class Program
                 Console.WriteLine("[KỊCH BẢN 5 HOÀN TẤT]: kiểm tra API/DB và cảnh báo cho từng mẫu.");
                 break;
 
+            case "6":
+            case "boundary":
+                Console.WriteLine("\n--- [KỊCH BẢN 6]: CẢM BIẾN RANH GIỚI B34 ---");
+                await PublishStateAsync("E3", ParkedDistanceCm);
+                await Task.Delay(500);
+                await PublishBoundaryStateAsync("B34", 120);
+                await Task.Delay(500);
+                await PublishBoundaryStateAsync("B34", EmptyDistanceCm);
+                Console.WriteLine("[KỊCH BẢN 6 HOÀN TẤT]: kiểm tra trạng thái E3/E4, Alert và GET /api/boundaries.");
+                break;
+
             default:
-                Console.WriteLine($"Kịch bản '{scenario}' không tồn tại. Chọn 1, 2, 3, 4 hoặc 5.");
+                Console.WriteLine($"Kịch bản '{scenario}' không tồn tại. Chọn 1, 2, 3, 4, 5 hoặc 6.");
                 break;
         }
     }
