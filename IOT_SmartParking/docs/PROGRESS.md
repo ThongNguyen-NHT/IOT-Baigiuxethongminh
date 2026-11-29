@@ -46,7 +46,7 @@ Cập nhật gần nhất: 2026-11-29
 
 ## Bị chặn
 
-- Chưa có. Các lệnh cần SQL/HiveMQ đã chạy thành công sau khi dùng quyền được duyệt do sandbox không hỗ trợ TLS/mạng ngoài.
+- Baseline ban đầu bị sandbox chặn TLS/SQL; đã chạy lại các script và test cần mạng bằng quyền được duyệt. Các giới hạn còn lại được liệt kê bên dưới P10.
 
 ## Việc người dùng cần làm tay
 
@@ -114,9 +114,9 @@ Cập nhật gần nhất: 2026-11-29
 
 ### P8 — Hoàn tất
 
-- Tạo `dashboard/simulation.html` với SVG 40 ô, row E boundary, API + SignalR, giờ server, status board, thao tác demo, nhật ký CSV và links từ các trang.
-- Build API 0 warning/error; test 68 passed, 5 SQL skipped; script inline kiểm tra bằng `node --check`.
-- Chưa triển khai hoạt ảnh điều xe xuyên suốt cổng/checkpoint; UI chưa chạy browser E2E.
+- `simulation.html` có SVG 40 ô, làn, barie/LCD, CP1/CP2, 15 cảm biến hàng E, board badges, API + SignalR, giờ server, demo, nhật ký CSV. Xe vào/rời E3 chuyển động bằng requestAnimationFrame và cập nhật API; kiểm tra Wokwi row E online trước thao tác.
+- Link mô phỏng hiện có trên cả 7 trang dashboard. JS qua `node --check`; `simulation.html` và `index.html` HTTP 200 trên listener 5137.
+- Hành trình xác thực đơn, scan cổng, checkpoint và UI browser E2E vẫn chưa kiểm thử/hoàn tất.
 - Evidence: `docs/evidence/P8-simulation.md`.
 
 ### P9 — Hoàn tất
@@ -137,4 +137,4 @@ Cập nhật gần nhất: 2026-11-29
 - API startup sạch trong phiên agent: `dotnet run --no-build ... --urls http://127.0.0.1:5149` log `The instance of SQL Server you attempted to connect to requires encryption but this machine does not support it.`; thử override `ConnectionStrings__SmartParkingConnection` và thử tham số connection string `Encrypt=False`, lượt sau log `Failed to generate SSPI context`; logger Windows EventLog báo `Access is denied`. Cổng mặc định 5137 không có listener theo lần kiểm tra; file exe bị PID 32436 khóa nhưng không dừng vì không xác nhận tiến trình đang chiếm cổng 5137. Giữ các test SQL thật đạt 73/73 làm kiểm chứng DB thay thế.
 - Lượt API elevated với DB test đã qua schema validation và báo listening `127.0.0.1:5149`, nhưng log `fail` khi MQTT publish vì broker ngắt client trong lúc resync. Có PID 32436 của API cùng repo đang chạy; nhiều khả năng hai tiến trình dùng cùng MQTT ClientId gây kick qua lại. Dừng lượt test và giữ API PID 32436 đang nghe 5137; vì vậy chưa thể xác nhận startup sạch không có `fail:`.
 - Git restore output build thất bại cho `backend/bin/Debug/net8.0/SmartParking.Api.dll` và `.exe` với `unable to unlink old ... Invalid argument` do tiến trình đang giữ khóa; hai artifact generated này còn modified, không được stage. Các source/docs đã commit.
-- Không chạy Wokwi và không gửi scenario ra broker MQTT public trong lượt cuối; cần kiểm tra thủ công theo `docs/wokwi-test.md` và checklist.
+- Wokwi cần người dùng kiểm tra thủ công theo `docs/wokwi-test.md`; simulator MQTT scenario 2/3/6 đã chạy thật như ghi ở trên.
