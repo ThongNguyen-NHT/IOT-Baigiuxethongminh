@@ -9,7 +9,7 @@ Cập nhật gần nhất: 2026-11-29
 - [x] P2 — Tài khoản và đăng nhập thật
 - [x] P3 — Ứng dụng khách
 - [x] P4 — Máy quét cổng
-- [ ] P5 — Phần cứng ảo
+- [x] P5 — Phần cứng ảo
 - [ ] P7 — Cảm biến ranh giới hàng E
 - [ ] P6 — Nhân viên và quản trị
 - [ ] P8 — Mô phỏng 2D
@@ -84,4 +84,11 @@ Cập nhật gần nhất: 2026-11-29
 - Giới hạn: danh sách scan chỉ lưu trong phiên trình duyệt; không có camera/BarcodeDetector và không thử nghiệm UI end-to-end. Wokwi không chạy.
 - Evidence: `docs/evidence/P4-gate.md`.
 
-### P5 — Đang thực hiện
+### P5 — Hoàn tất
+
+- Thêm `dashboard/hardware.html`: 40 ô, đọc SensorMode/cự ly/chiều cao ước tính, chọn xe vào/rời/bảo trì, 6 board và nút cắt/cấp điện; DemoMode off thì khóa trang.
+- `GET /api/demo/devices` trả tình trạng board cùng cờ Wokwi đang online trong phiên. `POST /api/demo/slot/state` trả HTTP 409 khi thao tác ô hàng E mà `esp32_row_e` đang online.
+- Test `HardwareSimulation_GuardsRowEOnlyWhileWokwiIsOnline`: bốn tổ hợp E online/offline, A online, slot rỗng. Build 0 warning/error; test 55 pass, 4 SQL skipped. JS page qua `node --check`.
+- Evidence: `docs/evidence/P5-hardware.md`.
+
+### P7 — Đang thực hiện

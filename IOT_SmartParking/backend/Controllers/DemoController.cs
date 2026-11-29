@@ -51,6 +51,9 @@ public class BarrierControlRequest
 [AllowAnonymous]
 public class DemoController : ControllerBase
 {
+    public static bool IsWokwiControlledSlot(string? slotId, bool rowEIsOnline) =>
+        rowEIsOnline && !string.IsNullOrWhiteSpace(slotId) && char.ToUpperInvariant(slotId.Trim()[0]) == 'E';
+
     private readonly SmartParkingDbContext _db;
     private readonly ScaledTimeProvider _timeProvider;
     private readonly ParkingTimeoutWorker _timeoutWorker;
@@ -270,6 +273,10 @@ public class DemoController : ControllerBase
         CheckDemoMode();
 
         string slotId = (request.SlotId ?? "").Trim().ToUpperInvariant();
+        if (IsWokwiControlledSlot(slotId, MqttBackgroundService.IsDeviceOnlineInSession("esp32_row_e")))
+        {
+            return Conflict(new { message = "Hàng E đang do board Wokwi esp32_row_e điều khiển. Hãy thay đổi cảm biến trong Wokwi thay vì giả lập ghi đè từ trang phần cứng." });
+        }
         var slot = await _db.ViTriDoXes.FindAsync(slotId);
         if (slot == null)
         {
@@ -340,6 +347,17 @@ public class DemoController : ControllerBase
             emptyDistanceCm = p.SensorHeightCm,
             parkedDistanceCm = Math.Max(p.MinValidDistanceCm, p.SensorHeightCm - 150.0)
         });
+    }
+
+    [HttpGet("devices")]
+    public async Task<IActionResult> GetDemoDevices()
+    {
+        CheckDemoMode();
+        var devices = await _db.ThietBis.AsNoTracking().OrderBy(d => d.MaThietBi)
+            .Select(d => new { deviceId = d.MaThietBi, row = d.HangO, type = d.Loai, status = d.TrangThai, isVirtual = d.LaThietBiAo, lastSeen = d.LanCapNhat })
+            .ToListAsync();
+        var response = devices.Select(d => new { d.deviceId, d.row, d.type, d.status, d.isVirtual, d.lastSeen, isWokwiLive = d.deviceId == "esp32_row_e" && MqttBackgroundService.IsDeviceOnlineInSession(d.deviceId) });
+        return Ok(response);
     }
 
     /// <summary>

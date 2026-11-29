@@ -29,6 +29,16 @@ public sealed class SqlServerFactAttribute : FactAttribute
 [Collection("SQL Server integration")]
 public class OverheadSensorTests
 {
+    [Theory]
+    [InlineData("E1", true, true)]
+    [InlineData("E8", false, false)]
+    [InlineData("A1", true, false)]
+    [InlineData("", true, false)]
+    public void HardwareSimulation_GuardsRowEOnlyWhileWokwiIsOnline(string slotId, bool rowEOnline, bool expectedBlocked)
+    {
+        Assert.Equal(expectedBlocked, DemoController.IsWokwiControlledSlot(slotId, rowEOnline));
+    }
+
     [SqlServerFact]
     public async Task DevicesController_GetDevices_ReturnsAllSixBoardsFromSqlServer()
     {
