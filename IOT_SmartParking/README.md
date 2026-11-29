@@ -4,6 +4,12 @@ Hệ thống bãi đỗ xe thông minh kết hợp đặt chỗ trước (theo g
 
 ---
 
+## Hướng dẫn vận hành và kiểm thử
+
+- [Checklist kiểm thử thủ công](docs/KIEM-THU-THU-CONG.md)
+- [Checklist mô phỏng 2D](docs/KIEM-THU-MO-PHONG-2D.md)
+- [Báo cáo cuối](docs/BAO-CAO-CUOI.md)
+
 ## 📚 BỘ TÀI LIỆU BÁO CÁO BẢO VỆ ĐỒ ÁN (DOCS/BAO-CAO/)
 
 Toàn bộ báo cáo kỹ thuật và hồ sơ bảo vệ đồ án được tổ chức tại thư mục [docs/bao-cao/](docs/bao-cao/):
