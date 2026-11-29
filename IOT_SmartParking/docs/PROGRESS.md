@@ -7,7 +7,7 @@ Cập nhật gần nhất: 2026-11-29
 - [x] P0 — Nền tảng và đo trạng thái hiện tại
 - [x] P1 — Sửa lỗi đang tồn tại
 - [x] P2 — Tài khoản và đăng nhập thật
-- [ ] P3 — Ứng dụng khách
+- [x] P3 — Ứng dụng khách
 - [ ] P4 — Máy quét cổng
 - [ ] P5 — Phần cứng ảo
 - [ ] P7 — Cảm biến ranh giới hàng E
@@ -69,4 +69,11 @@ Cập nhật gần nhất: 2026-11-29
 - Test `Test37_Authentication_Registration_UserManagement` bao phủ đăng ký, tài khoản trùng, đăng nhập, đổi mật khẩu và tạo/quản lý tài khoản admin.
 - Xác minh P2: build 0 warning/error; test 51 passed, 0 failed, 4 SQL tests skipped (đã có lượt SQL test thật P1). Ghi nhận trong `docs/evidence/P2-accounts.md`.
 
-### P3 — Đang thực hiện
+### P3 — Hoàn tất
+
+- `customer.html` có đặt chỗ, chọn gói 1h/2h/4h, chọn nhiều ô và nhập biển số từng xe (tối đa 3 xe), gợi ý biển số đã dùng, QR/tiền mặt (nút mô phỏng theo DemoMode), vé/QR entry, đồng hồ, dẫn đường, hủy đơn, kẹt xe, lịch sử lọc trạng thái và chính sách lỗi/kết thúc.
+- PWA đăng ký service worker, cache app shell và nội dung tĩnh cùng origin; có banner báo offline. Giao diện CSS responsive hiện có; chưa kiểm tra trực quan trên thiết bị 360px.
+- `dotnet build`: 0 warning/error. `dotnet test`: 51 passed, 0 failed, 4 SQL integration skipped (có lượt SQL thật ở P1).
+- Evidence: `docs/evidence/P3-customer.md`.
+
+### P4 — Đang thực hiện
