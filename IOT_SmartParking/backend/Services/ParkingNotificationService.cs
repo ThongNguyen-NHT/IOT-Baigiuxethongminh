@@ -169,6 +169,23 @@ public class ParkingNotificationService : IParkingNotificationService
         }
     }
 
+    public async Task NotifyGuidePathAsync(string slotId, IReadOnlyCollection<int> pixels)
+    {
+        try
+        {
+            await _hubContext.Clients.All.SendAsync("GuidePathUpdated", new
+            {
+                slotId,
+                path = pixels,
+                updatedAt = _timeProvider.GetUtcNow().UtcDateTime
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Lỗi gửi SignalR GuidePathUpdated cho {SlotId}", slotId);
+        }
+    }
+
     public async Task NotifySummaryUpdatedAsync(object summary)
     {
         try

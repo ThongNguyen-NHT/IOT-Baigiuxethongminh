@@ -803,6 +803,13 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
                 }
             }
 
+            bool hasParkedBooking = await db.DonDatChoViTris
+                .AnyAsync(v => v.MaViTri == slotId && v.DonDatCho.TrangThai == "PARKED");
+            if (hasParkedBooking && newStatus == "FREE" && (slot.TrangThai is "OCCUPIED" or "OVERLAP"))
+            {
+                newStatus = slot.TrangThai;
+            }
+
             // Kiểm tra tập hợp trạng thái hợp lệ trước khi ghi vào DB (9 giá trị hợp lệ của CK_ViTriDoXe_TrangThai)
             if (!ViTriDoXe.IsValidStatus(newStatus))
             {

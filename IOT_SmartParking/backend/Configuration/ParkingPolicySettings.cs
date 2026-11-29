@@ -3,6 +3,7 @@ namespace SmartParking.Api.Configuration;
 public class ParkingPolicySettings
 {
     public int CheckInGraceMin { get; set; } = 15;
+    public int EarlyCheckInMin { get; set; } = 5;
     public int ParkingTimeoutMin { get; set; } = 10;
     public int HoldMin { get; set; } = 5;
     public int GateTransitSec { get; set; } = 60;

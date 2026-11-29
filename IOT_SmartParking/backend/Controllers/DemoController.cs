@@ -40,6 +40,12 @@ public class DemoGatePassRequest
     public long OrderId { get; set; }
 }
 
+public sealed class DemoVehicleParkRequest
+{
+    public long OrderId { get; set; }
+    public bool IsMispark { get; set; }
+}
+
 public class DemoCheckpointRequest
 {
     public string CheckpointId { get; set; } = "CP1";
@@ -401,6 +407,88 @@ public class DemoController : ControllerBase
             message = $"Đã ghi nhận xe vào ô {slotId}.",
             slotId = updatedSlot.MaViTri,
             status = updatedSlot.TrangThai
+        });
+    }
+
+    /// <summary>
+    /// Ghi nhận lựa chọn đỗ xe từ mô phỏng xe 2D khi board vật lý đang sở hữu cảm biến hàng E.
+    /// Cập nhật trạng thái ô trong DB cho mô phỏng, không sửa khoảng cách cảm biến hoặc phát lệnh ngược tới board.
+    /// </summary>
+    [HttpPost("/api/demo/vehicle/park")]
+    public async Task<IActionResult> SimulateVehiclePark([FromBody] DemoVehicleParkRequest request)
+    {
+        CheckDemoMode();
+
+        var order = await _db.DonDatChos
+            .Include(d => d.DonDatChoViTris)
+            .FirstOrDefaultAsync(d => d.MaDon == request.OrderId);
+        if (order == null) return NotFound(new { message = $"Không tìm thấy đơn #{request.OrderId}." });
+        if (order.TrangThai is not ("ENTERED" or "PARKED"))
+            return Conflict(new { message = $"Đơn #{order.MaDon} đang ở trạng thái {order.TrangThai}; chỉ đơn đã qua cổng mới ghi nhận đỗ xe." });
+
+        var assignedSlot = order.DonDatChoViTris.FirstOrDefault();
+        if (assignedSlot == null) return Conflict(new { message = $"Đơn #{order.MaDon} chưa được gán ô đỗ." });
+
+        DateTime now = _timeProvider.GetUtcNow().UtcDateTime;
+        bool newlyParked = order.TrangThai == "ENTERED";
+        var parkingSlot = await _db.ViTriDoXes.FirstOrDefaultAsync(s => s.MaViTri == assignedSlot.MaViTri);
+        if (parkingSlot == null) return NotFound(new { message = $"Không tìm thấy ô {assignedSlot.MaViTri}." });
+
+        string newSlotStatus = request.IsMispark ? "OVERLAP" : "OCCUPIED";
+        string previousSlotStatus = parkingSlot.TrangThai;
+        parkingSlot.TrangThai = newSlotStatus;
+        parkingSlot.LanCapNhat = now;
+        if (previousSlotStatus != newSlotStatus)
+        {
+            _db.LichSuCamBiens.Add(new LichSuCamBien
+            {
+                MaViTri = parkingSlot.MaViTri,
+                KhoangCachCm = parkingSlot.KhoangCachCm ?? 0m,
+                TrangThaiCu = previousSlotStatus,
+                TrangThaiMoi = newSlotStatus,
+                ThoiGianGhiNhan = now
+            });
+        }
+
+        if (newlyParked)
+        {
+            order.TrangThai = "PARKED";
+            order.ThoiGianKetThucDuKien = now.AddHours(order.GoiThoiLuongGio);
+            foreach (var detail in order.DonDatChoViTris)
+            {
+                detail.TrangThai = "OCCUPIED";
+                detail.ThoiGianVaoO ??= now;
+            }
+        }
+
+        _db.NhatKyHeThongs.Add(new NhatKyHeThong
+        {
+            MaDon = order.MaDon,
+            LoaiSuKien = request.IsMispark ? "SIMULATED_MISPARK" : "SIMULATED_PARKING",
+            NguonSuKien = "DEMO_2D",
+            MucDo = request.IsMispark ? "WARNING" : "INFO",
+            NoiDung = request.IsMispark
+                ? $"Mô phỏng ghi nhận đơn {order.MaDon} đỗ lệch tại ô {assignedSlot.MaViTri}. Không sửa giá trị cảm biến vật lý."
+                : $"Mô phỏng ghi nhận đơn {order.MaDon} đỗ đúng tại ô {assignedSlot.MaViTri}. Không sửa giá trị cảm biến vật lý."
+        });
+        await _db.SaveChangesAsync();
+
+        if (newlyParked)
+            await _notifier.NotifyOrderStatusChangedAsync(order.MaDon, "PARKED", $"Xe đã tới ô {assignedSlot.MaViTri}");
+        await _notifier.NotifySlotChangedAsync(parkingSlot.MaViTri, newSlotStatus, parkingSlot.KhoangCachCm, assignedSlot.BienSo, order.MaDon);
+        await _notifier.NotifySlotsReloadAsync();
+        await _notifier.NotifySystemLogAsync(request.IsMispark ? "SIMULATED_MISPARK" : "SIMULATED_PARKING", request.IsMispark ? "WARNING" : "INFO", $"Đơn #{order.MaDon} chọn {(request.IsMispark ? "đỗ lệch" : "đỗ đúng")} tại {assignedSlot.MaViTri}.", "DEMO_2D");
+
+        return Ok(new
+        {
+            success = true,
+            orderId = order.MaDon,
+            status = order.TrangThai,
+            slotId = assignedSlot.MaViTri,
+            expectedEnd = order.ThoiGianKetThucDuKien,
+            isMispark = request.IsMispark,
+            slotStatusUpdated = true,
+            sensorReadingChanged = false
         });
     }
 

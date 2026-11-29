@@ -620,9 +620,9 @@
         </div>
         <div style="font-size:0.83rem;color:#334155;line-height:1.6;">
           <div style="margin-bottom:6px;">⏱️ <b>Hạn thanh toán:</b> 5 phút kể từ lúc giữ ô. Quá 5 phút đơn tự hủy (EXPIRED) và nhả ô.</div>
-          <div style="margin-bottom:6px;">🕒 <b>Khung giờ check-in:</b> Từ T-15 phút đến T+15 phút (T là giờ hẹn). Quá T+15 phút chuyển sang NO_SHOW.</div>
+          <div style="margin-bottom:6px;">🕒 <b>Check-in:</b> Được vào từ T−5 phút đến T+15 phút; quá hạn chuyển sang NO_SHOW. Thời lượng gói bắt đầu khi cảm biến xác nhận xe đã đỗ.</div>
           <div style="margin-bottom:6px;">🚫 <b>Chính sách không hoàn tiền:</b> Đơn bị NO_SHOW không được hoàn tiền để bảo đảm công bằng.</div>
-          <div style="margin-bottom:6px;">🚗 <b>Thời gian vào ô:</b> 10 phút sau khi qua barie cổng vào. Nếu kẹt xe nội bộ, bấm nút "Tôi đang kẹt xe" để gia hạn thêm 5 phút.</div>
+          <div style="margin-bottom:6px;">🚗 <b>Thời lượng đỗ:</b> Bắt đầu khi cảm biến xác nhận xe đã vào ô; không giới hạn thời gian di chuyển từ cổng tới ô.</div>
           <div>⚠️ <b>Quá hạn đỗ (OVERSTAY):</b> Gửi quá gói giờ đã mua bị tạm khóa barie cổng ra và thu phí phạt <b>200 VNĐ/phút</b> trước khi mở cổng.</div>
         </div>
       </div>
@@ -721,6 +721,7 @@
           <div class="bank-info-row"><span>Biển số xe:</span><strong id="ticketPlate">51H-999.88</strong></div>
           <div class="bank-info-row"><span>Vị trí đỗ xe:</span><strong id="ticketSlot" style="color: #1769e0; font-size: 1.1rem;">E7</strong></div>
           <div class="bank-info-row"><span>Giờ hẹn đến:</span><span id="ticketTimeT">--:--</span></div>
+          <div class="bank-info-row"><span>Khung giờ quét mở cổng:</span><strong id="ticketGateWindow" style="color:#047857;">--:--</strong></div>
           <div class="bank-info-row"><span>Thời lượng:</span><span id="ticketDuration">1 giờ</span></div>
           <div class="bank-info-row"><span>Hạn gửi đến:</span><span id="ticketEndTime">--:--</span></div>
         </div>
@@ -773,9 +774,9 @@
         </div>
         <div style="font-size:0.83rem;color:#334155;line-height:1.6;">
           <div style="margin-bottom:6px;">⏱️ <b>Hạn thanh toán:</b> 5 phút kể từ lúc giữ ô. Quá 5 phút đơn tự hủy (EXPIRED) và nhả ô.</div>
-          <div style="margin-bottom:6px;">🕒 <b>Khung giờ check-in:</b> Từ T-15 phút đến T+15 phút (T là giờ hẹn). Quá T+15 phút chuyển sang NO_SHOW.</div>
+          <div style="margin-bottom:6px;">🕒 <b>Check-in:</b> Được vào từ T−5 phút đến T+15 phút; quá hạn chuyển sang NO_SHOW. Thời lượng gói bắt đầu khi cảm biến xác nhận xe đã đỗ.</div>
           <div style="margin-bottom:6px;">🚫 <b>Chính sách không hoàn tiền:</b> Đơn bị NO_SHOW không được hoàn tiền để bảo đảm công bằng.</div>
-          <div style="margin-bottom:6px;">🚗 <b>Thời gian vào ô:</b> 10 phút sau khi qua barie cổng vào. Nếu kẹt xe nội bộ, bấm nút "Tôi đang kẹt xe" để gia hạn thêm 5 phút.</div>
+          <div style="margin-bottom:6px;">🚗 <b>Thời lượng đỗ:</b> Bắt đầu khi cảm biến xác nhận xe đã vào ô; không giới hạn thời gian di chuyển từ cổng tới ô.</div>
           <div>⚠️ <b>Quá hạn đỗ (OVERSTAY):</b> Gửi quá gói giờ đã mua bị tạm khóa barie cổng ra và thu phí phạt <b>200 VNĐ/phút</b> trước khi mở cổng.</div>
         </div>
       </div>
@@ -805,6 +806,7 @@
     let selectedDurationHours = 1;
     let selectedPrice = 20000;
     let currentActiveOrder = null;
+    let guideDisplayedOrderId = null;
     let customerBookings = [];
     let timerInterval = null;
     let signalrConnection = null;
@@ -1216,6 +1218,11 @@
     function displayActiveOrder(order) {
       currentActiveOrder = order;
       clearInterval(timerInterval);
+      if (guideDisplayedOrderId !== order.maDon) {
+        guideDisplayedOrderId = order.maDon;
+        document.getElementById('guideRouteMapBox').style.display = 'none';
+        document.getElementById('guideMiniMap').replaceChildren();
+      }
 
       if (order.serverNow) {
         syncServerTime(order.serverNow);
@@ -1258,6 +1265,10 @@
         timerCard.style.display = 'block';
 
         const badge = document.getElementById('ticketStatusBadge');
+        if (status === 'PAID') {
+          document.getElementById('guideRouteMapBox').style.display = 'none';
+          document.getElementById('guideMiniMap').replaceChildren();
+        }
         badge.className = 'status-badge status-' + status;
         badge.textContent = status;
 
@@ -1270,6 +1281,12 @@
         document.getElementById('ticketPlate').textContent = plate;
         document.getElementById('ticketSlot').textContent = slot;
         document.getElementById('ticketTimeT').textContent = formatTime(order.thoiGianHenT);
+        const gateStart = parseDateUtc(order.thoiGianHenT);
+        const gateEnd = parseDateUtc(order.hanCheckIn) || (gateStart ? new Date(gateStart.getTime() + 15 * 60000) : null);
+        if (gateStart) gateStart.setMinutes(gateStart.getMinutes() - 5);
+        document.getElementById('ticketGateWindow').textContent = gateStart && gateEnd
+          ? `${formatTime(gateStart)} – ${formatTime(gateEnd)}`
+          : '--:--';
         document.getElementById('ticketDuration').textContent = order.goiThoiLuongGio + ' giờ';
         document.getElementById('ticketEndTime').textContent = formatTime(order.thoiGianKetThucDuKien);
 
@@ -1302,10 +1319,10 @@
           document.getElementById('jamActionBox').style.display = 'none';
           startCountdown(order.hanCheckIn);
         } else if (status === 'ENTERED') {
-          document.getElementById('timerLabel').textContent = 'ĐỒNG HỒ 3: THỜI GIAN ĐI VÀO Ô (10 PHÚT)';
-          document.getElementById('timerDesc').textContent = 'Xe đã qua cổng! Vui lòng di chuyển vào ô đỗ theo dải đèn chỉ dẫn.';
-          document.getElementById('jamActionBox').style.display = 'block';
-          startCountdown(order.hanDoVaoO);
+          document.getElementById('timerLabel').textContent = 'ĐANG DI CHUYỂN TỚI Ô ĐỖ';
+          document.getElementById('timerDesc').textContent = 'Thời lượng gói bắt đầu khi cảm biến xác nhận xe đã đỗ. Không giới hạn thời gian đi từ cổng tới ô.';
+          document.getElementById('jamActionBox').style.display = 'none';
+          document.getElementById('timerCount').textContent = 'CHỜ ĐỖ';
         } else if (status === 'PARKED') {
           document.getElementById('timerLabel').textContent = 'THỜI GIAN ĐỖ CÒN LẠI';
           document.getElementById('timerDesc').textContent = 'Xe đang đỗ an toàn trong ô. Chú ý giờ trả ô để tránh phí phạt quá giờ.';

@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("SmartParking.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+d7e356e2bbd1fcc18eb692b5895a469096ad532a")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+c7360ce6a4ca421c736a24d6f97bd9644d1cbcd3")]
 [assembly: System.Reflection.AssemblyProductAttribute("SmartParking.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("SmartParking.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

@@ -136,17 +136,21 @@ public class GateService
         if (don.TrangThai != "PAID")
         {
             await RecordScanLogAsync(cleanCode, don.MaDon, "IN", cleanPlate, "DENIED", $"Đơn hàng chưa thanh toán hoặc ở trạng thái {don.TrangThai}.");
+            if (don.TrangThai is "ENTERED" or "PARKED")
+            {
+                throw new InvalidOperationException($"Mã QR của đơn #{don.MaDon} đã được dùng để vào bãi và chỉ dùng một lần. Muốn đưa xe mới vào, hãy tạo đơn đặt chỗ mới để nhận mã QR mới.");
+            }
             throw new InvalidOperationException($"Đơn hàng chưa thanh toán hoặc đang ở trạng thái {don.TrangThai}, không thể mở cổng.");
         }
 
-        // 2. Kiểm tra khung giờ check-in (T đến T + 15 phút)
-        DateTime checkInStart = don.ThoiGianHenT;
+        // Cho check-in sớm tối đa 5 phút; giữ hạn cuối để xử lý đơn không đến.
+        DateTime earliestCheckIn = don.ThoiGianHenT.AddMinutes(-Math.Max(0, Policy.EarlyCheckInMin));
         DateTime checkInEnd = don.HanCheckIn ?? don.ThoiGianHenT.AddMinutes(Policy.CheckInGraceMin);
 
-        if (now < checkInStart)
+        if (now < earliestCheckIn)
         {
-            await RecordScanLogAsync(cleanCode, don.MaDon, "IN", cleanPlate, "DENIED", "Chưa đến giờ hẹn.");
-            throw new InvalidOperationException($"Chưa đến giờ hẹn, quay lại lúc {don.ThoiGianHenT.AddHours(7):HH:mm}.");
+            await RecordScanLogAsync(cleanCode, don.MaDon, "IN", cleanPlate, "TOO_EARLY", $"Khách đến sớm hơn {Policy.EarlyCheckInMin} phút so với giờ hẹn.");
+            throw new InvalidOperationException($"Mã chỉ dùng được trước giờ hẹn tối đa {Policy.EarlyCheckInMin} phút, từ {earliestCheckIn.AddHours(7):HH:mm}.");
         }
 
         if (now > checkInEnd)
@@ -274,7 +278,7 @@ public class GateService
     /// <summary>
     /// Check-in bước 2: Xe đã đi qua cổng vào (thiết bị gửi sự kiện PASS).
     /// Cảm biến barie không giữ mã đơn; nếu orderId để trống, hệ thống tự động ghép với đơn hàng vừa được quét mở cổng thành công.
-    /// Đơn chuyển sang ENTERED, bắt đầu tính đồng hồ ParkingTimeoutMin (thời gian đi vào ô) từ thời điểm PASS.
+    /// Đơn chuyển sang ENTERED; không đặt hạn chót tìm ô sau khi xe đã qua cổng.
     /// Ô đỗ chuyển sang trạng thái GUIDING, phát lệnh dẫn đường guide/cmd theo bảng DuongDanDen.
     /// </summary>
     public async Task<BookingResponseDto> ProcessGateInPassAsync(long? orderId = null)
@@ -331,8 +335,8 @@ public class GateService
         don.TrangThai = "ENTERED";
         don.ThoiGianVaoCong = now;
 
-        // Bắt đầu tính đồng hồ đỗ xe ParkingTimeoutMin từ thời điểm xe PASS qua cổng
-        don.HanDoVaoO = now.AddMinutes(Policy.ParkingTimeoutMin);
+        // Xe đã qua cổng thì được phép di chuyển tới ô không giới hạn thời gian.
+        don.HanDoVaoO = null;
 
         // Đổi trạng thái mã vào cổng sang ENTERED
         foreach (var code in don.MaVaoCongs)
@@ -364,7 +368,7 @@ public class GateService
             LoaiSuKien = "GATE_IN_PASSED",
             NguonSuKien = "ESP32",
             MucDo = "INFO",
-            NoiDung = $"Xe đã qua barie cổng vào (ENTERED). Hạn vào ô: {don.HanDoVaoO.Value.AddHours(7):HH:mm:ss} ({Policy.ParkingTimeoutMin} phút)."
+            NoiDung = $"Xe đã qua barie cổng vào (ENTERED). Không áp dụng hạn chót di chuyển tới ô đỗ."
         });
 
         await _db.SaveChangesAsync();
@@ -727,26 +731,42 @@ public class GateService
     {
         string cleanSlot = (slotId ?? "").Trim().ToUpperInvariant();
         var guide = await _db.DuongDanDens.FirstOrDefaultAsync(g => g.MaViTri == cleanSlot);
-        if (guide == null) return null;
+        int rowIndex = "ABCDE".IndexOf(cleanSlot.Length > 0 ? cleanSlot[0] : '?');
+        int column = 0;
+        bool validSlot = rowIndex >= 0 && cleanSlot.Length >= 2 && int.TryParse(cleanSlot[1..], out column) && column is >= 1 and <= 8;
+        if (guide == null && !validSlot) return null;
 
         var pixels = new List<int>();
-        try
+        if (guide == null)
         {
-            if (guide.DanhSachLed.StartsWith("["))
+            int targetPixel = 10 + rowIndex * 8 + column - 1;
+            pixels = new List<int> { 0, 1, 2, 3, targetPixel };
+        }
+        else
+        {
+            try
             {
-                pixels = System.Text.Json.JsonSerializer.Deserialize<List<int>>(guide.DanhSachLed) ?? new List<int>();
+                if (guide.DanhSachLed.StartsWith("["))
+                {
+                    pixels = System.Text.Json.JsonSerializer.Deserialize<List<int>>(guide.DanhSachLed) ?? new List<int>();
+                }
+                else
+                {
+                    pixels = guide.DanhSachLed.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(s => int.TryParse(s.Trim(), out int px) ? px : -1)
+                        .Where(px => px >= 0)
+                        .ToList();
+                }
             }
-            else
+            catch
             {
-                pixels = guide.DanhSachLed.Split(',', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(s => int.TryParse(s.Trim(), out int px) ? px : -1)
-                    .Where(px => px >= 0)
-                    .ToList();
+                pixels = new List<int> { 0, 1, 2, guide.PixelDich };
             }
         }
-        catch
+        if (pixels.Count == 0)
         {
-            pixels = new List<int> { 0, 1, 2, guide.PixelDich };
+            int targetPixel = guide?.PixelDich ?? 10 + rowIndex * 8 + column - 1;
+            pixels = new List<int> { 0, 1, 2, targetPixel };
         }
 
         string prefix = Policy.MqttTopicPrefix.TrimEnd('/');
@@ -755,7 +775,7 @@ public class GateService
         {
             slot = cleanSlot,
             path = pixels,
-            color = guide.MauLedDich ?? "GREEN",
+            color = guide?.MauLedDich ?? "#00E5FF",
             ttl = 120
         });
         await _mqtt.PublishAsync(guideTopic, guidePayload, retain: false);
@@ -763,14 +783,15 @@ public class GateService
         if (_notifier != null)
         {
             await _notifier.NotifySystemLogAsync("GUIDE_CMD", "INFO", $"Kích hoạt dải đèn dẫn đường tới ô {cleanSlot} ({pixels.Count} pixels).", "GUIDE");
+            await _notifier.NotifyGuidePathAsync(cleanSlot, pixels);
         }
 
         return new
         {
             slotId = cleanSlot,
             path = pixels,
-            pixelDich = guide.PixelDich,
-            mauLedDich = guide.MauLedDich ?? "#00E5FF",
+            pixelDich = guide?.PixelDich ?? pixels.Last(),
+            mauLedDich = guide?.MauLedDich ?? "#00E5FF",
             ttl = 120
         };
     }
@@ -833,7 +854,6 @@ public class GateService
         }
 
         don.SoLanGiaHan += 1;
-        don.HanDoVaoO = (don.HanDoVaoO ?? now).AddMinutes(Policy.ExtensionMin);
 
         _db.NhatKyHeThongs.Add(new NhatKyHeThong
         {
@@ -841,7 +861,7 @@ public class GateService
             LoaiSuKien = "USER_REPORTED_JAM",
             NguonSuKien = "CUSTOMER_APP",
             MucDo = "INFO",
-            NoiDung = $"Khách hàng bấm 'Tôi đang kẹt'. Đã gia hạn thêm {Policy.ExtensionMin} phút. Hạn vào ô mới: {don.HanDoVaoO.Value.AddHours(7):HH:mm:ss}."
+            NoiDung = "Khách hàng báo đang gặp trở ngại trên đường vào ô; hệ thống không áp dụng hạn chót di chuyển sau khi qua cổng."
         });
 
         await _db.SaveChangesAsync();
@@ -873,17 +893,6 @@ public class GateService
                     return false;
                 }
 
-                DateTime baseDeadline = don.ThoiGianVaoCong?.AddMinutes(Policy.ParkingTimeoutMin) ?? now.AddMinutes(Policy.ParkingTimeoutMin);
-                DateTime currentDeadline = don.HanDoVaoO ?? baseDeadline;
-                double currentExtMinutes = Math.Max(0, (currentDeadline - baseDeadline).TotalMinutes);
-
-                if (currentExtMinutes + Policy.ExtensionMin > Policy.MaxTotalExtensionMin)
-                {
-                    _logger.LogInformation("Đơn {OrderId} đạt trần gia hạn tối đa ({MaxExt}m). Không gia hạn thêm.", don.MaDon, Policy.MaxTotalExtensionMin);
-                    return false;
-                }
-
-                don.HanDoVaoO = currentDeadline.AddMinutes(Policy.ExtensionMin);
                 don.GhiChu = (note + " " + cpTag).Trim();
 
                 _db.NhatKyHeThongs.Add(new NhatKyHeThong
@@ -892,7 +901,7 @@ public class GateService
                     LoaiSuKien = "CHECKPOINT_EXTENSION",
                     NguonSuKien = "ESP32",
                     MucDo = "INFO",
-                    NoiDung = $"Xe qua trạm kiểm soát {cleanCp}. Tự động gia hạn thêm {Policy.ExtensionMin} phút tìm ô (Hạn mới: {don.HanDoVaoO.Value.AddHours(7):HH:mm:ss})."
+                    NoiDung = $"Xe đã qua trạm kiểm soát {cleanCp} trên đường tới ô đỗ."
                 });
 
                 await _db.SaveChangesAsync();
@@ -918,16 +927,8 @@ public class GateService
                 string note = d.GhiChu ?? "";
                 if (!note.Contains(cpTag))
                 {
-                    DateTime baseDeadline = d.ThoiGianVaoCong?.AddMinutes(Policy.ParkingTimeoutMin) ?? now.AddMinutes(Policy.ParkingTimeoutMin);
-                    DateTime currentDeadline = d.HanDoVaoO ?? baseDeadline;
-                    double currentExtMinutes = Math.Max(0, (currentDeadline - baseDeadline).TotalMinutes);
-
-                    if (currentExtMinutes + Policy.ExtensionMin <= Policy.MaxTotalExtensionMin)
-                    {
-                        d.HanDoVaoO = currentDeadline.AddMinutes(Policy.ExtensionMin);
-                        d.GhiChu = (note + " " + cpTag).Trim();
-                        anyUpdated = true;
-                    }
+                    d.GhiChu = (note + " " + cpTag).Trim();
+                    anyUpdated = true;
                 }
             }
 
@@ -962,9 +963,13 @@ public class GateService
 
         if (SensorDistanceRules.IsOverhead(Policy))
         {
-            newStatus = sensorReading.Status == "FREE" && oldStatus is "GUIDING" or "BOOKED" or "BOOKED_FUTURE" or "HELD"
+            bool hasParkedBooking = sensorReading.Status == "FREE" && await _db.DonDatChoViTris
+                .AnyAsync(v => v.MaViTri == cleanId && v.DonDatCho.TrangThai == "PARKED");
+            newStatus = hasParkedBooking && (oldStatus is "OCCUPIED" or "OVERLAP")
                 ? oldStatus
-                : sensorReading.Status;
+                : sensorReading.Status == "FREE" && oldStatus is "GUIDING" or "BOOKED" or "BOOKED_FUTURE" or "HELD"
+                    ? oldStatus
+                    : sensorReading.Status;
             if (sensorReading.AlertType != null)
             {
                 _db.NhatKyHeThongs.Add(new NhatKyHeThong
@@ -996,6 +1001,12 @@ public class GateService
             {
                 newStatus = "FREE";
             }
+        }
+
+        if (newStatus == "FREE" && (oldStatus is "OCCUPIED" or "OVERLAP") &&
+            await _db.DonDatChoViTris.AnyAsync(v => v.MaViTri == cleanId && v.DonDatCho.TrangThai == "PARKED"))
+        {
+            newStatus = oldStatus;
         }
 
         slot.KhoangCachCm = (decimal)distanceCm;
@@ -1030,6 +1041,7 @@ public class GateService
                     detail.TrangThai = "OCCUPIED";
                     detail.ThoiGianVaoO = now;
                 }
+                activeOrder.ThoiGianKetThucDuKien = now.AddHours(activeOrder.GoiThoiLuongGio);
 
                 _db.NhatKyHeThongs.Add(new NhatKyHeThong
                 {
@@ -1041,7 +1053,9 @@ public class GateService
                 });
 
                 string prefix = Policy.MqttTopicPrefix ?? "dacn-smartparking/lot1";
-                await _mqtt.PublishAsync($"{prefix}/slot/{cleanId}/cmd", "RED", retain: false);
+                await _mqtt.PublishAsync($"{prefix}/slot/{cleanId}/cmd", "GREEN", retain: false);
+                await Task.Delay(TimeSpan.FromSeconds(3));
+                await _mqtt.PublishAsync($"{prefix}/slot/{cleanId}/cmd", "OFF", retain: false);
 
                 await _db.SaveChangesAsync();
 
