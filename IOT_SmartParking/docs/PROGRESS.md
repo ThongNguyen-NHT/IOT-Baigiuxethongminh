@@ -129,7 +129,7 @@ Cập nhật gần nhất: 2026-11-29
 - Build API 0 warning/error; default tests 68 passed/5 skipped; SQL thật 73 passed/0 failed; PIO 6/6; Simulator build 0 warning/error.
 - Bốn lượt sqlcmd chạy thành công (main hai lần, test hai lần), mỗi DB 40 ô, 15 bảng, 4 tài khoản.
 - API khởi động trên 5149 bị chặn khi SQL connection cần encryption không khả dụng trong sandbox; override Encrypt=False cho lỗi SSPI, logger EventLog tiếp tục báo Access denied. Không dùng log này để kết luận API start sạch.
-- Không chạy simulator scenarios qua MQTT broker công cộng để tránh tác động hệ thống/thiết bị ngoài workspace. Không chạy Wokwi.
+- Simulator scenarios 2 (Overhead nghi ngờ), 3 (OFFLINE→ONLINE/resync đúng `esp32_row_e`) và 6 (E3/B34) đã chạy qua MQTT public; log nhận retained từ board và phản hồi trạng thái/summary. Sau đó gửi E3=250 để dọn trạng thái do scenario tạo. Không chạy Wokwi.
 - Evidence: `docs/evidence/P10-final.md`.
 
 ## Bị chặn

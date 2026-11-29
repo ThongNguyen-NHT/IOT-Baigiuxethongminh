@@ -124,7 +124,7 @@ public class Program
         Console.WriteLine("  2. pass <orderId>                     : Xe qua cổng vào barie (PASS|orderId)");
         Console.WriteLine("  3. leave <orderId>                    : Xe qua cổng ra barie (LEAVE|orderId)");
         Console.WriteLine("  4. checkpoint <cpId> [orderId]        : Xe qua checkpoint nội bộ (ví dụ: checkpoint CP1 101)");
-        Console.WriteLine("  5. status <deviceId> <ONLINE|OFFLINE> : Gửi trạng thái LWT (ví dụ: status esp32_lot1 OFFLINE)");
+        Console.WriteLine("  5. status <deviceId> <ONLINE|OFFLINE> : Gửi trạng thái LWT (ví dụ: status esp32_row_e OFFLINE)");
         Console.WriteLine("  6. resync                             : Gửi yêu cầu resync đồng bộ dữ liệu");
         Console.WriteLine("  7. snapshot                           : Gửi snapshot cảm biến toàn bộ các ô hàng E");
         Console.WriteLine("  8. scenario <1|2|3|4|5|6>             : Chạy kịch bản tự động:");
@@ -370,12 +370,12 @@ public class Program
             case "outage":
                 Console.WriteLine("\n--- [KỊCH BẢN 3]: MẤT ĐIỆN VÀ ONLINE LẠI (LWT & RESYNC) ---");
                 Console.WriteLine("Bước 1: Thiết bị ESP32 mất điện/đứt mạng đột ngột (LWT báo OFFLINE)...");
-                await PublishDeviceStatusAsync("esp32_lot1", "OFFLINE");
+                await PublishDeviceStatusAsync("esp32_row_e", "OFFLINE");
                 Console.WriteLine(">> Backend nhận LWT, đánh dấu toàn bộ ô hàng E sang UNKNOWN.");
                 await Task.Delay(2000);
 
                 Console.WriteLine("Bước 2: Thiết bị có điện trở lại, kết nối MQTT broker và báo ONLINE...");
-                await PublishDeviceStatusAsync("esp32_lot1", "ONLINE");
+                await PublishDeviceStatusAsync("esp32_row_e", "ONLINE");
                 await Task.Delay(1000);
 
                 Console.WriteLine("Bước 3: Thiết bị gửi tin nhắn Resync yêu cầu Backend kiểm toán trạng thái...");
