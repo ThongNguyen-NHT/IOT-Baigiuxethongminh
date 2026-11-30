@@ -208,13 +208,21 @@ public class GateController : ControllerBase
     /// </summary>
     [HttpGet("api/gate/guide-path/{slotId}")]
     [Authorize(Roles = "Customer,Staff,Admin")]
-    public async Task<IActionResult> GetGuidePath(string slotId)
+    public async Task<IActionResult> GetGuidePath(string slotId, [FromQuery] long orderId)
     {
-        var result = await _gateService.GetGuidePathAsync(slotId);
-        if (result == null)
+        try
         {
-            return NotFound(new { message = $"Không tìm thấy lộ trình dẫn đường cho ô {slotId}." });
+            string role = User.FindFirstValue(ClaimTypes.Role) ?? "Customer";
+            var result = await _gateService.GetGuidePathAsync(slotId, orderId, GetCurrentUserId(), role);
+            if (result == null)
+            {
+                return NotFound(new { message = $"Không tìm thấy đơn #{orderId} hoặc ô {slotId} không thuộc đơn của bạn." });
+            }
+            return Ok(result);
         }
-        return Ok(result);
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
     }
 }

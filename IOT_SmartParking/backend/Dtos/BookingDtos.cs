@@ -36,9 +36,12 @@ public class BookingResponseDto
     public List<EntryCodeDto> EntryCodes { get; set; } = new();
     public string? PhuongThucThanhToan { get; set; }
     public string? CashCode { get; set; }
+    public bool DaMoCong { get; set; }
+    public string TrangThaiXe { get; set; } = "CHUA_VAO_BAI";
     public string? BienSo { get; set; }
     public string? TenKhachHang { get; set; }
     public decimal TienPhat { get; set; }
+    public bool DaYeuCauTienMatTaiCong { get; set; }
     public DateTime? ThoiGianVaoCong { get; set; }
     public DateTime? ThoiGianRaCong { get; set; }
 }
@@ -91,6 +94,7 @@ public class GateInPassRequest
 
 public class GateOutScanRequest
 {
+    public string? EntryCode { get; set; }
     public string? BienSo { get; set; }
     public long? OrderId { get; set; }
 }
@@ -107,6 +111,8 @@ public class GateScanResponseDto
     public bool RequireStaffPayment { get; set; } = false;
     public decimal PenaltyFee { get; set; } = 0m;
     public int PenaltyMinutes { get; set; } = 0;
+    public string? PenaltyReason { get; set; }
+    public DateTime? ExitTime { get; set; }
 }
 
 public class CheckpointPassRequest
@@ -120,6 +126,7 @@ public class OverstayConfirmRequest
     public long OrderId { get; set; }
     public decimal? AmountPaid { get; set; }
     public string? StaffNote { get; set; }
+    public string PaymentMethod { get; set; } = "TIEN_MAT";
 }
 
 public class UnlockEntryCodeRequest

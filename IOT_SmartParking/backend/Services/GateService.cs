@@ -101,16 +101,13 @@ public class GateService
     /// Hợp lệ thì phát lệnh MQTT mở barie cổng vào trong GateTransitSec (60s).
     /// LƯU Ý: Không làm kéo dài hay thay đổi hạn check-in (T + 15 phút) của đơn.
     /// </summary>
-    public async Task<GateScanResponseDto> ScanGateInAsync(GateInScanRequest request)
+    public async Task<GateScanResponseDto> ScanGateInAsync(GateInScanRequest request, bool allowQrOnlySimulation = false)
     {
         DateTime now = CurrentTime;
         string cleanCode = (request.EntryCode ?? "").Trim().ToUpperInvariant();
         string cleanPlate = ExtractPlate(request.BienSo, request.ImageFileName, request.ImageBase64);
-
-        if (string.IsNullOrEmpty(cleanPlate))
-        {
-            throw new ArgumentException("Không thể nhận diện được biển số xe (vui lòng nhập biển số hoặc tải ảnh ALPR hợp lệ).");
-        }
+        if (string.IsNullOrEmpty(cleanCode))
+            throw new ArgumentException("Mã vào cổng (EntryCode) không được để trống.");
 
         var entry = await _db.MaVaoCongs
             .Include(m => m.DonDatCho)
@@ -124,6 +121,16 @@ public class GateService
         }
 
         var don = entry.DonDatCho;
+        string expectedPlate = (entry.BienSo ?? "").Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(cleanPlate) && allowQrOnlySimulation)
+        {
+            // In DemoMode, the single-use QR identifies the paid booking and its registered plate.
+            cleanPlate = expectedPlate;
+        }
+        if (string.IsNullOrEmpty(cleanPlate))
+        {
+            throw new ArgumentException("Không thể nhận diện biển số. Hãy nhập biển số hoặc dùng luồng quét QR trong mô phỏng.");
+        }
 
         // 0. Kiểm tra mã có bị tạm khóa do nhập sai quá số lần không
         if (entry.TrangThai == "LOCKED")
@@ -160,7 +167,6 @@ public class GateService
         }
 
         // 3. So khớp biển số xe (Mock ALPR) & kiểm tra ScanRetryLimit
-        string expectedPlate = (entry.BienSo ?? "").Trim().ToUpperInvariant();
         if (!string.Equals(cleanPlate, expectedPlate, StringComparison.OrdinalIgnoreCase))
         {
             entry.SoLanQuet += 1;
@@ -435,12 +441,23 @@ public class GateService
 
         DonDatCho? don = null;
 
-        if (request.OrderId.HasValue && request.OrderId.Value > 0)
+        string cleanEntryCode = (request.EntryCode ?? string.Empty).Trim().ToUpperInvariant();
+        if (!string.IsNullOrWhiteSpace(cleanEntryCode))
+        {
+            var scannedCode = await _db.MaVaoCongs
+                .Include(code => code.DonDatCho)
+                    .ThenInclude(order => order.DonDatChoViTris)
+                .FirstOrDefaultAsync(code => code.MaEntryCode == cleanEntryCode &&
+                    (code.DonDatCho.TrangThai == "ENTERED" || code.DonDatCho.TrangThai == "PARKED"));
+            don = scannedCode?.DonDatCho;
+        }
+        else if (request.OrderId.HasValue && request.OrderId.Value > 0)
         {
             don = await _db.DonDatChos
                 .Include(d => d.DonDatChoViTris)
                 .Include(d => d.ThanhToans)
-                .FirstOrDefaultAsync(d => d.MaDon == request.OrderId.Value);
+                .FirstOrDefaultAsync(d => d.MaDon == request.OrderId.Value &&
+                    (d.TrangThai == "ENTERED" || d.TrangThai == "PARKED"));
         }
         else if (!string.IsNullOrWhiteSpace(request.BienSo))
         {
@@ -448,7 +465,7 @@ public class GateService
             don = await _db.DonDatChos
                 .Include(d => d.DonDatChoViTris)
                 .Include(d => d.ThanhToans)
-                .Where(d => d.TrangThai == "ENTERED" || d.TrangThai == "PARKED" || d.TrangThai == "PAID")
+                .Where(d => d.TrangThai == "ENTERED" || d.TrangThai == "PARKED")
                 .Where(d => d.DonDatChoViTris.Any(v => v.BienSo == cleanPlate))
                 .OrderByDescending(d => d.ThoiGianDat)
                 .FirstOrDefaultAsync();
@@ -459,13 +476,15 @@ public class GateService
             throw new KeyNotFoundException("Không tìm thấy đơn hàng đang hoạt động khớp với thông tin xe ra cổng.");
         }
 
+        don.ThoiGianRaCong ??= now;
+        DateTime exitTime = don.ThoiGianRaCong.Value;
         var slotIds = don.DonDatChoViTris.Select(x => x.MaViTri).ToList();
 
         // 1. TÌNH HUỐNG XE RA KHI CHƯA ĐỖ VÀO Ô (ABANDONED)
         if (don.TrangThai == "ENTERED")
         {
             don.TrangThai = "ABANDONED";
-            don.ThoiGianRaCong = now;
+            don.ThoiGianRaCong = exitTime;
 
             // Nhả ô đỗ
             await ParkingTimeoutWorker.ReevaluateSlotsStatusBatchAsync(_db, slotIds, now, Policy.CheckInGraceMin);
@@ -506,43 +525,77 @@ public class GateService
                 Success = true,
                 Message = "Xe ra bãi khi chưa đỗ vào ô. Cổng ra mở. Đơn hàng chuyển sang trạng thái ABANDONED.",
                 OrderId = don.MaDon,
-                Status = "ABANDONED"
+                Status = "ABANDONED",
+                ExitTime = exitTime
             };
         }
 
-        // 2. KIỂM TRA QUÁ GIỜ ĐÃ ĐẶT (OVERSTAY)
+        // 2. Thu phụ thu khi đỗ lệch và/hoặc quá giờ. Thời điểm bắt đầu phụ thu
+        // đỗ lệch là lúc khách quét xe ra; phí = 2 lần giá thực trả cho một ô.
         if (don.TrangThai == "PARKED")
         {
             DateTime bookedEnd = don.ThoiGianKetThucDuKien;
-            DateTime graceEnd = bookedEnd.AddMinutes(Policy.OverstayGraceMin);
-            if (now > graceEnd)
+            int blockMinutes = Math.Max(1, Policy.OverstayGraceMin);
+            DateTime graceEnd = bookedEnd.AddMinutes(blockMinutes);
+            bool isMisparked = await _db.NhatKyHeThongs.AnyAsync(log =>
+                log.MaDon == don.MaDon && log.LoaiSuKien == "SIMULATED_MISPARK");
+            if (!isMisparked)
             {
-                int overstayMin = (int)Math.Max(0, (now - bookedEnd).TotalMinutes);
-                decimal penalty = overstayMin * Policy.OverstayPenaltyPerMinute;
+                isMisparked = await _db.ViTriDoXes.AnyAsync(slot =>
+                    slotIds.Contains(slot.MaViTri) && slot.TrangThai == "OVERLAP");
+            }
+
+            decimal misparkFee = isMisparked
+                ? (don.TongTien / Math.Max(1, slotIds.Count)) * 2m
+                : 0m;
+            decimal overstayFee = 0m;
+            int overstayMin = 0;
+            if (exitTime >= graceEnd)
+            {
+                TimeSpan lateDuration = exitTime - bookedEnd;
+                overstayMin = (int)Math.Ceiling(Math.Max(0, lateDuration.TotalMinutes));
+                int feeBlocks = 1 + (int)Math.Floor(Math.Max(0, lateDuration.TotalMinutes - blockMinutes) / blockMinutes);
+                overstayFee = feeBlocks * Policy.OverstayFeePerBlock;
+            }
+
+            decimal penalty = misparkFee + overstayFee;
+            if (penalty > 0)
+            {
+                string penaltyReason = isMisparked && overstayFee > 0
+                    ? "MISPARK_AND_OVERSTAY"
+                    : isMisparked ? "MISPARK" : "OVERSTAY";
                 don.TienPhat = penalty;
                 await _db.SaveChangesAsync();
 
                 if (_notifier != null)
                 {
-                    await _notifier.NotifyAlertAsync("OVERSTAY_EXIT_BLOCKED", $"Xe đơn {don.MaDon} quá giờ {overstayMin} phút. Cần thu phí phạt {penalty:N0} VNĐ tại cổng ra.", new { orderId = don.MaDon, overstayMin, penalty });
+                    await _notifier.NotifyAlertAsync("EXIT_SURCHARGE_BLOCKED", $"Xe đơn {don.MaDon} cần thanh toán phụ thu {penalty:N0} VNĐ trước khi ra cổng.", new { orderId = don.MaDon, overstayMin, penalty, penaltyReason });
+                    await _notifier.NotifyOrderStatusChangedAsync(don.MaDon, "PARKED", $"Xe cần thanh toán phụ thu {penalty:N0} VNĐ trước khi qua cổng ra.", new { penaltyFee = penalty, paymentRequired = true });
                 }
 
                 return new GateScanResponseDto
                 {
                     Success = false,
-                    Message = $"Xe đã quá giờ gửi {overstayMin} phút (Phí phạt: {penalty:N0} VNĐ). Vui lòng thanh toán cho nhân viên để mở cổng.",
+                    Message = penaltyReason switch
+                    {
+                        "MISPARK" => $"Xe đỗ lệch ô. Phụ thu bằng 2 lần giá một ô: {misparkFee:N0} VNĐ. Vui lòng thanh toán để mở cổng.",
+                        "MISPARK_AND_OVERSTAY" => $"Xe đỗ lệch ô và quá giờ {overstayMin} phút. Tổng phụ thu: {penalty:N0} VNĐ (đỗ lệch {misparkFee:N0} VNĐ + quá giờ {overstayFee:N0} VNĐ). Vui lòng thanh toán để mở cổng.",
+                        _ => $"Xe đã quá giờ gửi {overstayMin} phút (Phí phụ thu: {penalty:N0} VNĐ). Vui lòng thanh toán để mở cổng."
+                    },
                     OrderId = don.MaDon,
                     Status = "OVERSTAY",
                     RequireStaffPayment = true,
                     PenaltyFee = penalty,
-                    PenaltyMinutes = overstayMin
+                    PenaltyMinutes = overstayMin,
+                    PenaltyReason = penaltyReason,
+                    ExitTime = exitTime
                 };
             }
         }
 
         // 3. TÌNH HUỐNG XE HOÀN TẤT ĐỖ VÀ RA BÃI BÌNH THƯỜNG
         don.TrangThai = "COMPLETED";
-        don.ThoiGianRaCong = now;
+        don.ThoiGianRaCong = exitTime;
 
         foreach (var detail in don.DonDatChoViTris)
         {
@@ -584,7 +637,8 @@ public class GateService
             Success = true,
             Message = "Xe hoàn tất gửi xe. Cổng ra mở.",
             OrderId = don.MaDon,
-            Status = "COMPLETED"
+            Status = "COMPLETED",
+            ExitTime = exitTime
         };
     }
 
@@ -605,19 +659,23 @@ public class GateService
         }
 
         decimal amount = request.AmountPaid ?? don.TienPhat;
+        string paymentMethod = string.Equals(request.PaymentMethod, "CHUYEN_KHOAN", StringComparison.OrdinalIgnoreCase)
+            ? "CHUYEN_KHOAN" : "TIEN_MAT";
         _db.ThanhToans.Add(new ThanhToan
         {
             MaDon = don.MaDon,
             SoTien = amount,
-            HinhThuc = "TIEN_MAT",
+            HinhThuc = paymentMethod,
             TrangThai = "PAID",
             ThoiGianThanhToan = now,
             MaGiaoDichDuyNhat = "PENALTY_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
-            GhiChu = request.StaffNote ?? $"Nhân viên {staffName ?? "Staff"} thu phí phạt quá giờ tại cổng ra."
+            GhiChu = request.StaffNote ?? (paymentMethod == "CHUYEN_KHOAN"
+                ? "Thanh toán QR mô phỏng phụ thu quá giờ tại cổng ra."
+                : $"Nhân viên {staffName ?? "Staff"} thu phí phạt quá giờ tại cổng ra.")
         });
 
         don.TrangThai = "COMPLETED";
-        don.ThoiGianRaCong = now;
+        don.ThoiGianRaCong ??= now;
 
         foreach (var detail in don.DonDatChoViTris)
         {
@@ -727,9 +785,20 @@ public class GateService
     /// <summary>
     /// Lấy dữ liệu lộ trình đèn LED dẫn đường từ bảng DuongDanDen và phát lệnh guide/cmd qua MQTT
     /// </summary>
-    public async Task<object?> GetGuidePathAsync(string slotId)
+    public async Task<object?> GetGuidePathAsync(string slotId, long orderId, int currentUserId, string role)
     {
         string cleanSlot = (slotId ?? "").Trim().ToUpperInvariant();
+        var order = await _db.DonDatChos
+            .Include(d => d.DonDatChoViTris)
+            .FirstOrDefaultAsync(d => d.MaDon == orderId && d.DonDatChoViTris.Any(v => v.MaViTri == cleanSlot));
+        if (order == null || (role == "Customer" && order.MaTaiKhoan != currentUserId)) return null;
+        bool gateScanSucceeded = order.TrangThai == "PAID" && await _db.NhatKyQuetMas
+            .AnyAsync(scan => scan.MaDon == order.MaDon && scan.LoaiCong == "IN" && scan.KetQua == "SUCCESS");
+        if (order.TrangThai is not ("ENTERED" or "PARKED") && !gateScanSucceeded)
+        {
+            throw new InvalidOperationException("Hãy quét mã mở cổng thành công trước khi bật dải đèn LED dẫn đường.");
+        }
+
         var guide = await _db.DuongDanDens.FirstOrDefaultAsync(g => g.MaViTri == cleanSlot);
         int rowIndex = "ABCDE".IndexOf(cleanSlot.Length > 0 ? cleanSlot[0] : '?');
         int column = 0;

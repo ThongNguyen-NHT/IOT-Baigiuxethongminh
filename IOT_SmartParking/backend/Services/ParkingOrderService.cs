@@ -800,7 +800,10 @@ public class ParkingOrderService
             return null;
         }
 
-        return MapToDto(don, CurrentTime);
+        var booking = MapToDto(don, CurrentTime);
+        booking.DaMoCong = await _db.NhatKyQuetMas.AnyAsync(scan => scan.MaDon == don.MaDon && scan.LoaiCong == "IN" && scan.KetQua == "SUCCESS");
+        await ApplySimulationAndExitPaymentFlagsAsync(new[] { booking });
+        return booking;
     }
 
     public async Task<List<BookingResponseDto>> GetCustomerBookingsAsync(int customerId)
@@ -815,7 +818,20 @@ public class ParkingOrderService
             .OrderByDescending(d => d.ThoiGianDat)
             .ToListAsync();
 
-        return dons.Select(d => MapToDto(d, CurrentTime)).ToList();
+        var bookings = dons.Select(d => MapToDto(d, CurrentTime)).ToList();
+        var orderIds = dons.Select(d => d.MaDon).ToList();
+        await ApplySimulationAndExitPaymentFlagsAsync(bookings);
+        if (orderIds.Count > 0)
+        {
+            var openedOrderIds = await _db.NhatKyQuetMas
+                .Where(scan => scan.MaDon.HasValue && orderIds.Contains(scan.MaDon.Value) && scan.LoaiCong == "IN" && scan.KetQua == "SUCCESS")
+                .Select(scan => scan.MaDon!.Value)
+                .Distinct()
+                .ToListAsync();
+            var opened = openedOrderIds.ToHashSet();
+            foreach (var booking in bookings) booking.DaMoCong = opened.Contains(booking.MaDon);
+        }
+        return bookings;
     }
 
     public async Task<List<BookingResponseDto>> GetStaffBookingsAsync(string? status, string? paymentMethod, int limit = 50)
@@ -840,7 +856,19 @@ public class ParkingOrderService
             string pm = paymentMethod.Trim().ToUpperInvariant();
             if (pm == "CASH" || pm == "TIEN_MAT")
             {
-                query = query.Where(d => d.MaTienMat != null || d.ThanhToans.Any(t => t.HinhThuc == "TIEN_MAT"));
+                query = query.Where(d => d.MaTienMat != null || d.ThanhToans.Any(t => t.HinhThuc == "TIEN_MAT") ||
+                    _db.NhatKyHeThongs.Any(log => log.MaDon == d.MaDon && log.LoaiSuKien == "CASH_PAYMENT_REQUESTED"));
+
+                // A pending order with a valid, unused CashCode has already left the cashier queue.
+                // Keep expired or locked codes visible so staff can issue a replacement.
+                if (!string.IsNullOrWhiteSpace(status) &&
+                    status.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Contains("PENDING_PAYMENT", StringComparer.OrdinalIgnoreCase))
+                {
+                    DateTime now = CurrentTime;
+                    query = query.Where(d => d.MaTienMat == null || d.MaTienMat.DaSuDung ||
+                        d.MaTienMat.BiKhoa || d.MaTienMat.HanSuDung <= now);
+                }
             }
             else if (pm == "BANK_TRANSFER" || pm == "CHUYEN_KHOAN")
             {
@@ -850,7 +878,81 @@ public class ParkingOrderService
 
         int take = Math.Clamp(limit, 1, 200);
         var dons = await query.OrderByDescending(d => d.ThoiGianDat).Take(take).ToListAsync();
-        return dons.Select(d => MapToDto(d, CurrentTime)).ToList();
+        var bookings = dons.Select(d => MapToDto(d, CurrentTime)).ToList();
+        await ApplySimulationAndExitPaymentFlagsAsync(bookings);
+        return bookings;
+    }
+
+    private async Task ApplySimulationAndExitPaymentFlagsAsync(IEnumerable<BookingResponseDto> bookings)
+    {
+        var items = bookings.ToList();
+        var ids = items.Select(item => item.MaDon).Distinct().ToArray();
+        if (ids.Length == 0) return;
+
+        var flags = await _db.NhatKyHeThongs.AsNoTracking()
+            .Where(log => log.MaDon.HasValue && ids.Contains(log.MaDon.Value) &&
+                (log.LoaiSuKien == "SIMULATED_MISPARK" || log.LoaiSuKien == "OVERSTAY_CASH_REQUESTED"))
+            .Select(log => new { OrderId = log.MaDon!.Value, log.LoaiSuKien })
+            .ToListAsync();
+        var misparkIds = flags.Where(flag => flag.LoaiSuKien == "SIMULATED_MISPARK")
+            .Select(flag => flag.OrderId).ToHashSet();
+        var cashRequestedIds = flags.Where(flag => flag.LoaiSuKien == "OVERSTAY_CASH_REQUESTED")
+            .Select(flag => flag.OrderId).ToHashSet();
+
+        foreach (var item in items)
+        {
+            if (misparkIds.Contains(item.MaDon) && item.TrangThai == "PARKED") item.TrangThaiXe = "DO_LECH";
+            item.DaYeuCauTienMatTaiCong = cashRequestedIds.Contains(item.MaDon);
+        }
+    }
+
+    public async Task RequestOverstayCashPaymentAsync(long orderId, int currentUserId, string role)
+    {
+        var order = await _db.DonDatChos.FirstOrDefaultAsync(item => item.MaDon == orderId);
+        if (order == null || (role == "Customer" && order.MaTaiKhoan != currentUserId))
+            throw new KeyNotFoundException($"Không tìm thấy đơn hàng {orderId}.");
+        if (order.TrangThai != "PARKED" || order.TienPhat <= 0 || !order.ThoiGianRaCong.HasValue)
+            throw new InvalidOperationException("Đơn chưa có khoản phụ thu tại cổng ra cần thanh toán.");
+
+        bool alreadyRequested = await _db.NhatKyHeThongs.AnyAsync(log => log.MaDon == orderId && log.LoaiSuKien == "OVERSTAY_CASH_REQUESTED");
+        if (alreadyRequested) return;
+
+        _db.NhatKyHeThongs.Add(new NhatKyHeThong
+        {
+            MaDon = orderId,
+            LoaiSuKien = "OVERSTAY_CASH_REQUESTED",
+            NguonSuKien = role.ToUpperInvariant(),
+            MucDo = "INFO",
+            NoiDung = $"Khách hàng yêu cầu thanh toán phụ thu {order.TienPhat:N0} VNĐ bằng tiền mặt tại cổng ra cho đơn {orderId}."
+        });
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task RequestCashPaymentAsync(long orderId, int customerId, string role)
+    {
+        var order = await _db.DonDatChos.FirstOrDefaultAsync(d => d.MaDon == orderId);
+        if (order == null || (role == "Customer" && order.MaTaiKhoan != customerId))
+        {
+            throw new KeyNotFoundException($"Không tìm thấy đơn hàng {orderId}.");
+        }
+        if (order.TrangThai != "PENDING_PAYMENT")
+        {
+            throw new InvalidOperationException($"Đơn hàng đang ở trạng thái {order.TrangThai}, không thể chọn thanh toán tại quầy.");
+        }
+        if (await _db.NhatKyHeThongs.AnyAsync(log => log.MaDon == orderId && log.LoaiSuKien == "CASH_PAYMENT_REQUESTED"))
+        {
+            return;
+        }
+
+        _db.NhatKyHeThongs.Add(new NhatKyHeThong
+        {
+            MaDon = orderId,
+            LoaiSuKien = "CASH_PAYMENT_REQUESTED",
+            NguonSuKien = "CUSTOMER",
+            MucDo = "INFO",
+            NoiDung = $"Khách hàng {customerId} chọn thanh toán tiền mặt tại quầy cho đơn {orderId}."
+        });
+        await _db.SaveChangesAsync();
     }
 
     public async Task<object> ResolveNoSlotAsync(long orderId, ResolveNoSlotRequest request, string? staffName)
@@ -951,6 +1053,9 @@ public class ParkingOrderService
         string? cashCode = don.MaTienMat != null ? (don.MaTienMat.DaSuDung ? "DA_SU_DUNG" : (don.MaTienMat.BiKhoa ? "BI_KHOA" : "CHO_NHAP")) : null;
         string? bienSo = don.DonDatChoViTris.FirstOrDefault()?.BienSo ?? don.MaVaoCongs.FirstOrDefault()?.BienSo;
         string? tenKhach = don.TaiKhoan?.HoTen ?? don.TaiKhoan?.TenDangNhap;
+        string trangThaiXe = don.TrangThai == "PARKED"
+            ? don.DonDatChoViTris.FirstOrDefault()?.TrangThai == "OVERLAP" ? "DO_LECH" : "DA_DO"
+            : don.TrangThai == "ENTERED" ? "DANG_DI_CHUYEN" : "CHUA_VAO_BAI";
 
         return new BookingResponseDto
         {
@@ -963,6 +1068,7 @@ public class ParkingOrderService
             SoLuongXe = don.SoLuongXe,
             TongTien = don.TongTien,
             TrangThai = don.TrangThai,
+            TrangThaiXe = trangThaiXe,
             HanThanhToan = don.HanThanhToan,
             HanCheckIn = don.HanCheckIn,
             HanDoVaoO = don.HanDoVaoO,

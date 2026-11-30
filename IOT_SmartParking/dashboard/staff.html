@@ -358,7 +358,7 @@
             <span id="p1Count" class="badge-count" style="margin-left:0;">0 xe</span>
           </div>
           <div style="font-size:0.83rem;color:#7f1d1d;margin-bottom:12px;">
-            Xe gửi quá thời gian cho phép, barie cổng ra tạm khóa. Công thức phạt: <b>200 VNĐ / phút</b>. Thu tiền xong nhân viên xác nhận để mở barie ra.
+            Miễn phí 30 phút đầu sau giờ kết thúc; sau đó tính <b>10.000 VNĐ mỗi block 30 phút</b>. Nhân viên xác nhận thanh toán để mở barie ra.
           </div>
           <div class="table-container">
             <table>
@@ -441,7 +441,7 @@
             <span>🔔 Ưu Tiên 4: Cảnh Báo OVERLAP & Đỗ Chui (Cần Kiểm Tra Thực Địa)</span>
           </div>
           <div id="p4AlertsList" style="display:flex;flex-direction:column;gap:8px;">
-            <div style="color:#64748b;font-size:0.85rem;padding:8px;">Chưa có cảnh báo đỗ lấn vạch hoặc đỗ chui nào.</div>
+            <div data-empty-alert="true" style="color:#64748b;font-size:0.85rem;padding:8px;">Chưa có cảnh báo đỗ lấn vạch hoặc đỗ chui nào.</div>
           </div>
         </div>
       </div>
@@ -543,11 +543,11 @@
       <!-- SECTION 5: CẢNH BÁO REALTIME -->
       <div id="secAlerts" class="card" style="display: none;">
         <div class="card-title">
-          <span>Nhật ký Cảnh báo Hệ thống Realtime (SignalR)</span>
-          <button class="btn-action btn-red" onclick="document.getElementById('alertsContainer').innerHTML=''">Xóa nhật ký</button>
+          <span>Nhật ký Cảnh báo Hệ thống (Database + Realtime)</span>
+          <button class="btn-action btn-red" onclick="clearAlertView()">Xóa nhật ký</button>
         </div>
         <div id="alertsContainer" style="display: grid; gap: 10px;">
-          <div style="color: #64748b; font-size: 0.85rem; padding: 12px;">Chưa có cảnh báo mới nào phát sinh.</div>
+          <div data-empty-alert="true" style="color: #64748b; font-size: 0.85rem; padding: 12px;">Chưa có cảnh báo mới nào phát sinh.</div>
         </div>
       </div>
     </main>
@@ -683,6 +683,7 @@
         topStaffEl.textContent = `${currentUser.username || 'staff01'} (${currentUser.role || 'Staff'})`;
       }
 
+      loadAlertHistory();
       fetchServerTime();
       initSignalR();
       syncStaffData();
@@ -715,12 +716,14 @@
       }
 
       syncStaffData();
+      if (sec === 'alerts') loadAlertHistory();
     }
 
     // Đồng bộ lại toàn bộ dữ liệu bàn trực nhân viên
     async function syncStaffData() {
       await Promise.all([
         loadPriorityItems(),
+        loadAlertHistory(),
         loadCashOrders(),
         loadActiveVehicles(),
         loadLockedCodesList(),
@@ -732,11 +735,12 @@
     async function loadPriorityItems() {
       try {
         const [bookingsRes, lockedRes] = await Promise.all([
-          fetch('/api/bookings/admin/all?status=ALL'),
+          fetch('/api/bookings/admin/all?status=ALL', { headers: { 'Authorization': 'Bearer ' + currentToken }, cache: 'no-store' }),
           fetch('/api/gate/entry-code/locked', { headers: { 'Authorization': 'Bearer ' + currentToken } })
         ]);
 
-        const allBookings = bookingsRes.ok ? await bookingsRes.json() : [];
+        if (!bookingsRes.ok) throw new Error(`Không tải được danh sách việc gấp (HTTP ${bookingsRes.status}).`);
+        const allBookings = await bookingsRes.json();
         const lockedCodes = lockedRes.ok ? await lockedRes.json() : [];
 
         const nowMs = getCurrentServerTimeMs();
@@ -746,11 +750,11 @@
         const overstayList = allBookings.filter(b => {
           if (b.trangThai === 'OVERSTAY') return true;
           const henDate = parseDateUtc(b.thoiGianHenT);
-          if (b.trangThai === 'PARKED' && henDate && henDate < now) {
-            // Kiểm tra hạn kết thúc
+          if (b.trangThai === 'PARKED' && henDate) {
             const dur = b.goiThoiLuongGio || 1;
-            const end = new Date(henDate.getTime() + dur * 3600000);
-            return now > end;
+            const end = parseDateUtc(b.thoiGianKetThucDuKien || b.thoiGianKetThuc) || new Date(henDate.getTime() + dur * 3600000);
+            const exitTime = parseDateUtc(b.thoiGianRaCong) || now;
+            return Number(b.tienPhat || 0) > 0 || exitTime.getTime() >= end.getTime() + 30 * 60000;
           }
           return false;
         });
@@ -786,6 +790,8 @@
         }
       } catch (e) {
         console.error("Lỗi tải priority items:", e);
+        document.getElementById('p1OverstayTbody').innerHTML = `<tr><td colspan="7" style="color:#b91c1c;text-align:center;padding:16px;">${e.message}</td></tr>`;
+        document.getElementById('p2NoSlotTbody').innerHTML = '<tr><td colspan="6" style="color:#b91c1c;text-align:center;padding:16px;">Không tải được danh sách việc gấp.</td></tr>';
       }
     }
 
@@ -798,19 +804,22 @@
 
       tbody.innerHTML = list.map(b => {
         const dur = b.goiThoiLuongGio || 1;
-        const end = new Date(new Date(b.thoiGianHenT).getTime() + dur * 3600000);
-        const overstayMins = Math.max(1, Math.floor((now - end) / 60000));
-        const penalty = overstayMins * 200;
+        const end = parseDateUtc(b.thoiGianKetThucDuKien || b.thoiGianKetThuc) || new Date(new Date(b.thoiGianHenT).getTime() + dur * 3600000);
+        const penaltyTime = parseDateUtc(b.thoiGianRaCong) || now;
+        const overstayMins = Math.max(0, Math.floor((penaltyTime - end) / 60000));
+        const feeBlocks = 1 + Math.floor(Math.max(0, overstayMins - 30) / 30);
+        const penalty = Number(b.tienPhat || 0) > 0 ? Number(b.tienPhat) : feeBlocks * 10000;
 
         return `
           <tr>
             <td><strong>#${b.maDon}</strong></td>
-            <td><strong style="color:#1769e0;">${b.bienSos.join(', ')}</strong></td>
-            <td><strong>${b.viTris.join(', ')}</strong></td>
+            <td><strong style="color:#1769e0;">${(b.bienSos || [b.bienSo || '---']).join(', ')}</strong></td>
+            <td><strong>${(b.viTris || b.danhSachViTri || []).join(', ')}</strong></td>
             <td>${formatDateTime(end)}</td>
             <td><strong style="color:#ef4444;">Quá ${overstayMins} phút</strong></td>
             <td><strong style="color:#dc2626;">${penalty.toLocaleString('vi-VN')} đ</strong></td>
             <td>
+              ${b.daYeuCauTienMatTaiCong ? '<div style="font-size:.75rem;color:#92400e;margin-bottom:5px;">Khách chọn tiền mặt tại cổng</div>' : ''}
               <button class="btn-action btn-red" onclick="confirmOverstayExit(${b.maDon}, ${penalty})">
                 💵 Thu ${penalty.toLocaleString('vi-VN')}đ & Cho Ra
               </button>
@@ -882,13 +891,13 @@
     // 1. Tải danh sách đơn chờ tiền mặt
     async function loadCashOrders() {
       try {
-        const res = await fetch('/api/bookings?status=PENDING_PAYMENT', {
+        const res = await fetch('/api/bookings?status=PENDING_PAYMENT&paymentMethod=CASH', {
           headers: { 'Authorization': 'Bearer ' + currentToken }
         });
         if (!res.ok) return;
         const list = await res.json();
 
-        const cashOrders = list.filter(o => o.phuongThucThanhToan === 'TIEN_MAT' || o.phuongThucThanhToan === 'CASH' || !o.phuongThucThanhToan);
+        const cashOrders = list;
         document.getElementById('cashOrderCount').textContent = cashOrders.length + ' đơn';
 
         const badge = document.getElementById('cashBadge');
@@ -977,14 +986,23 @@
         const now = new Date(nowMs);
         tbody.innerHTML = list.map(v => {
           const endTime = parseDateUtc(v.thoiGianKetThucDuKien) || new Date(0);
-          const isOverstay = (v.trangThai === 'OVERSTAY') || (now > endTime && v.trangThai === 'PARKED');
+          const isOverstay = (v.trangThai === 'OVERSTAY') || ((v.thoiGianRaCong ? parseDateUtc(v.thoiGianRaCong) : now).getTime() >= endTime.getTime() + 30 * 60000 && v.trangThai === 'PARKED');
+          const isMisparked = v.trangThaiXe === 'DO_LECH';
+          const hasStoredExitFee = Number(v.tienPhat || 0) > 0;
           let overstayMinutes = 0;
           let penalty = 0;
 
           if (isOverstay) {
-            overstayMinutes = Math.max(1, Math.floor((now - endTime) / 60000));
-            penalty = overstayMinutes * 200;
+            const penaltyTime = v.thoiGianRaCong ? parseDateUtc(v.thoiGianRaCong) : now;
+            overstayMinutes = Math.max(0, Math.floor((penaltyTime - endTime) / 60000));
+            const feeBlocks = 1 + Math.floor(Math.max(0, overstayMinutes - 30) / 30);
+            penalty = hasStoredExitFee ? Number(v.tienPhat) : feeBlocks * 10000;
           }
+          if (!isOverstay && hasStoredExitFee) penalty = Number(v.tienPhat);
+          const hasExitFee = penalty > 0;
+          const feeDescription = isMisparked && isOverstay ? 'Phụ thu đỗ lệch + quá giờ'
+            : isMisparked ? 'Phụ thu đỗ lệch'
+              : 'Phụ thu quá giờ';
 
           return `
             <tr>
@@ -997,17 +1015,18 @@
                 <span class="status-pill pill-${isOverstay ? 'overstay' : v.trangThai.toLowerCase()}">
                   ${isOverstay ? 'OVERSTAY' : v.trangThai}
                 </span>
+                ${v.trangThaiXe === 'DO_LECH' ? '<div style="margin-top:5px;color:#b91c1c;font-size:.76rem;font-weight:800;">⚠ XE ĐỖ LỆCH</div>' : ''}
               </td>
               <td>
-                ${isOverstay ? `
-                  <strong style="color:#ef4444;">Quá ${overstayMinutes} phút</strong><br>
-                  <span style="font-size:0.8rem; color:#dc2626;">Phạt: ${penalty.toLocaleString('vi-VN')} đ</span>
-                ` : '<span style="color:#10b981;">Trong hạn</span>'}
+                ${hasExitFee ? `
+                  ${isOverstay ? `<strong style="color:#ef4444;">Quá ${overstayMinutes} phút</strong><br>` : ''}
+                  <span style="font-size:0.8rem; color:#dc2626;">${feeDescription}: ${penalty.toLocaleString('vi-VN')} đ</span>
+                ` : isMisparked ? '<span style="color:#b91c1c;">Tính phụ thu khi quét xe ra</span>' : '<span style="color:#10b981;">Trong hạn</span>'}
               </td>
               <td>
-                ${isOverstay ? `
+                ${hasExitFee ? `
                   <button class="btn-action btn-red" onclick="confirmOverstayExit(${v.maDon}, ${penalty})">
-                    Thu phạt & Cho ra
+                    Thu phụ thu & Cho ra
                   </button>
                 ` : `<span style="color:#64748b; font-size:0.8rem;">Đang đỗ</span>`}
               </td>
@@ -1020,7 +1039,7 @@
     }
 
     async function confirmOverstayExit(orderId, penalty) {
-      if (!confirm(`Xác nhận đã thu ${penalty.toLocaleString('vi-VN')} VNĐ phí phạt quá giờ cho xe đơn #${orderId} và mở cổng barie ra?`)) return;
+      if (!confirm(`Xác nhận đã thu ${penalty.toLocaleString('vi-VN')} VNĐ phụ thu cho xe đơn #${orderId} và mở cổng barie ra?`)) return;
 
       try {
         const res = await fetch('/api/gate/out/overstay/confirm', {
@@ -1205,12 +1224,7 @@
       });
 
       signalrConnection.on('Alert', (alert) => {
-        appendAlertLog(alert.alertType, alert.message);
-        syncStaffData();
-      });
-
-      signalrConnection.on('AlertRaised', (alertType, message) => {
-        appendAlertLog(alertType, message);
+        appendAlertLog(alert.alertType, alert.message, alert.time);
         syncStaffData();
       });
 
@@ -1237,21 +1251,70 @@
         });
     }
 
-    function appendAlertLog(type, message) {
+    let alertHistoryLoaded = false;
+    const renderedAlertKeys = new Set();
+
+    async function loadAlertHistory() {
+      if (alertHistoryLoaded) return;
+      alertHistoryLoaded = true;
+      try {
+        const response = await fetch('/api/system/alerts?limit=50', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const alerts = await response.json();
+        if (!alerts.length) return;
+        for (const alert of [...alerts].reverse()) {
+          appendAlertLog(alert.alertType, alert.message, alert.time, `db-${alert.id}`);
+        }
+      } catch (error) {
+        alertHistoryLoaded = false;
+        console.error('Không tải được lịch sử cảnh báo:', error);
+      }
+    }
+
+    function clearAlertView() {
       const c = document.getElementById('alertsContainer');
       const p4List = document.getElementById('p4AlertsList');
-      const timeStr = new Date().toLocaleTimeString('vi-VN');
+      c.replaceChildren();
+      p4List.replaceChildren();
+      const empty = document.createElement('div');
+      empty.style.cssText = 'color:#64748b;font-size:.85rem;padding:12px;';
+      empty.dataset.emptyAlert = 'true';
+      empty.textContent = 'Nhật ký cảnh báo đã được xóa khỏi màn hình.';
+      c.appendChild(empty);
+      const p4Empty = empty.cloneNode(true);
+      p4Empty.textContent = 'Chưa có cảnh báo đỗ lấn vạch hoặc đỗ chui nào.';
+      p4List.appendChild(p4Empty);
+      alertHistoryLoaded = true;
+    }
+
+    function isPriorityFourAlert(type) {
+      return new Set(['SIMULATED_MISPARK', 'OVERLAP', 'OVERLAP_WARNING', 'BOUNDARY_OVERLAP', 'OBJECT_ON_LINE', 'SUSPECTED_OVERLAP', 'UNAUTHORIZED_PARKING', 'UNAUTHORIZED_ENTRY'])
+        .has(String(type || '').toUpperCase());
+    }
+
+    function appendAlertLog(type, message, time = null, id = null) {
+      const c = document.getElementById('alertsContainer');
+      const p4List = document.getElementById('p4AlertsList');
+      const timeStr = time || new Date().toLocaleTimeString('vi-VN');
+      const second = timeStr.match(/\d{2}:\d{2}:\d{2}/)?.[0] || timeStr;
+      const contentKey = `${type}|${message}|${second}`;
+      if ((id && renderedAlertKeys.has(id)) || renderedAlertKeys.has(contentKey)) return;
+      if (id) renderedAlertKeys.add(id);
+      renderedAlertKeys.add(contentKey);
+      if (c.firstElementChild?.dataset.emptyAlert === 'true') c.replaceChildren();
       const item = document.createElement('div');
       item.style.padding = '10px 14px';
       item.style.borderRadius = '8px';
       item.style.background = '#fef2f2';
       item.style.borderLeft = '4px solid #ef4444';
       item.style.fontSize = '0.85rem';
-      item.innerHTML = `<strong>[${timeStr}] ${type}:</strong> ${message}`;
+      const heading = document.createElement('strong');
+      heading.textContent = `[${timeStr}] ${type}: `;
+      item.append(heading, document.createTextNode(message || ''));
       c.prepend(item);
 
-      // Thêm vào mục ưu tiên 4
-      if (p4List) {
+      if (p4List && isPriorityFourAlert(type)) {
+        if (p4List.firstElementChild?.dataset.emptyAlert === 'true') p4List.replaceChildren();
         const p4Item = item.cloneNode(true);
         p4List.prepend(p4Item);
       }

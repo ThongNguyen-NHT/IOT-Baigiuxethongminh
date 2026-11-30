@@ -37,12 +37,18 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
     private static readonly ConcurrentDictionary<string, BoundarySnapshot> _boundaryStates = new(StringComparer.OrdinalIgnoreCase);
     public static IReadOnlyCollection<BoundarySnapshot> GetBoundaryStates() => _boundaryStates.Values.OrderBy(x => x.Boundary).ToArray();
     public static void ClearBoundaryStates() => _boundaryStates.Clear();
+    public static void RestoreBoundaryStates(IEnumerable<BoundarySnapshot> snapshots)
+    {
+        _boundaryStates.Clear();
+        foreach (var snapshot in snapshots.OrderBy(x => x.UpdatedAtUtc))
+            _boundaryStates[snapshot.Boundary] = snapshot;
+    }
 
     public async Task ProcessBoundaryForDemoAsync(string boundaryId, bool hasObject, double distanceCm)
     {
         using var scope = _scopeFactory.CreateScope();
         var policy = _policyOptions?.CurrentValue ?? new ParkingPolicySettings();
-        string payload = JsonSerializer.Serialize(new { boundary = boundaryId, distanceCm, hasObject, stableForMs = policy.BoundaryDebounceSec * 1000.0, eventId = $"DEMO-{boundaryId}-{DateTime.UtcNow.Ticks}" });
+        string payload = JsonSerializer.Serialize(new { boundary = boundaryId, distanceCm, hasObject, source = "DEMO_2D", stableForMs = policy.BoundaryDebounceSec * 1000.0, eventId = $"DEMO-{boundaryId}-{DateTime.UtcNow.Ticks}" });
         await HandleBoundaryStateAsync(scope, $"boundary/{boundaryId}/state", payload);
     }
     private static readonly ConcurrentDictionary<string, DateTime> _onlineDevicesInSession = new(StringComparer.OrdinalIgnoreCase);
@@ -176,6 +182,24 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
                         var db = initScope.ServiceProvider.GetRequiredService<SmartParkingDbContext>();
                         var notifier = initScope.ServiceProvider.GetService<IParkingNotificationService>();
                         await RestoreAndRecalculateOverlapFromDbAsync(db, this, notifier, _settings.TopicPrefix, _policyOptions?.CurrentValue.SensorMode ?? "Overhead");
+                        var boundaryRows = await db.NhatKyHeThongs.AsNoTracking()
+                            .Where(log => log.LoaiSuKien == "BOUNDARY_STATE" && log.NoiDung != null)
+                            .OrderByDescending(log => log.ThoiGianGhiNhan)
+                            .Select(log => log.NoiDung!)
+                            .Take(100)
+                            .ToListAsync(stoppingToken);
+                        var restoredBoundaries = new List<BoundarySnapshot>();
+                        var seenBoundaries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (string content in boundaryRows)
+                        {
+                            try
+                            {
+                                var snapshot = JsonSerializer.Deserialize<BoundarySnapshot>(content);
+                                if (snapshot != null && seenBoundaries.Add(snapshot.Boundary)) restoredBoundaries.Add(snapshot);
+                            }
+                            catch (JsonException) { }
+                        }
+                        RestoreBoundaryStates(restoredBoundaries);
                         bool isDemoInit = _policyOptions?.CurrentValue?.DemoMode ?? false;
                         if (isDemoInit)
                         {
@@ -446,6 +470,19 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
             _boundaryStates[boundary] = snapshot;
             var notifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
             if (notifier != null) await notifier.NotifyBoundaryUpdatedAsync(snapshot);
+            bool isDemoBoundary = root.TryGetProperty("source", out var sourceProp) && sourceProp.ValueKind == JsonValueKind.String && sourceProp.GetString() == "DEMO_2D";
+            if (boundaryStateChanged || isDemoBoundary)
+            {
+                db.NhatKyHeThongs.Add(new NhatKyHeThong
+                {
+                    LoaiSuKien = "BOUNDARY_STATE",
+                    NguonSuKien = isDemoBoundary ? "DEMO_2D" : "ESP32",
+                    MucDo = snapshot.HasObject ? "WARNING" : "INFO",
+                    NoiDung = JsonSerializer.Serialize(snapshot),
+                    ThoiGianGhiNhan = snapshot.UpdatedAtUtc
+                });
+                await db.SaveChangesAsync();
+            }
             if (!boundaryStateChanged) return;
 
             string prefix = _settings.TopicPrefix.TrimEnd('/');
@@ -803,6 +840,12 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
                 }
             }
 
+            // Boundary and bay sensors publish independently. Re-check an active
+            // line when its adjacent bay later reports a vehicle, regardless of
+            // which MQTT message arrived first.
+            if (newStatus == "OCCUPIED" && await ApplyBoundaryOverlapForOccupiedSlotAsync(scope, db, slot, distanceCm, now))
+                newStatus = "OVERLAP";
+
             bool hasParkedBooking = await db.DonDatChoViTris
                 .AnyAsync(v => v.MaViTri == slotId && v.DonDatCho.TrangThai == "PARKED");
             if (hasParkedBooking && newStatus == "FREE" && (slot.TrangThai is "OCCUPIED" or "OVERLAP"))
@@ -835,7 +878,7 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
                 });
             }
 
-            if (newStatus == "OCCUPIED")
+            if (newStatus is "OCCUPIED" or "OVERLAP")
             {
                 var activeOrder = await db.DonDatChos
                     .Include(d => d.DonDatChoViTris)
@@ -897,6 +940,76 @@ public class MqttBackgroundService : BackgroundService, IMqttPublisher
             _logger.LogWarning("Lỗi xử lý {Topic}: {Message} (Payload: {Payload})",
                 topicName, ex.Message, payload);
         }
+    }
+
+    private async Task<bool> ApplyBoundaryOverlapForOccupiedSlotAsync(
+        IServiceScope scope,
+        SmartParkingDbContext db,
+        ViTriDoXe occupiedSlot,
+        double distanceCm,
+        DateTime now)
+    {
+        var activeBoundaries = _boundaryStates.Values
+            .Where(boundary => boundary.HasObject &&
+                (boundary.LeftSlot == occupiedSlot.MaViTri || boundary.RightSlot == occupiedSlot.MaViTri))
+            .ToList();
+
+        foreach (var boundary in activeBoundaries)
+        {
+            var left = await db.ViTriDoXes.FindAsync(boundary.LeftSlot);
+            var right = await db.ViTriDoXes.FindAsync(boundary.RightSlot);
+            if (left == null || right == null) continue;
+
+            string leftStatus = left.MaViTri == occupiedSlot.MaViTri ? "OCCUPIED" : left.TrangThai;
+            string rightStatus = right.MaViTri == occupiedSlot.MaViTri ? "OCCUPIED" : right.TrangThai;
+            if (ClassifyBoundary(true, leftStatus, rightStatus) != BoundaryOutcome.Overlap) continue;
+
+            bool newlyClassified = left.TrangThai != "OVERLAP" || right.TrangThai != "OVERLAP";
+            foreach (var relatedSlot in new[] { left, right })
+            {
+                if (relatedSlot.TrangThai == "OVERLAP") continue;
+                string oldStatus = relatedSlot.TrangThai;
+                relatedSlot.TrangThai = "OVERLAP";
+                relatedSlot.LanCapNhat = now;
+                if (relatedSlot.MaViTri != occupiedSlot.MaViTri)
+                {
+                    db.LichSuCamBiens.Add(new LichSuCamBien
+                    {
+                        MaViTri = relatedSlot.MaViTri,
+                        KhoangCachCm = relatedSlot.KhoangCachCm ?? (decimal)boundary.DistanceCm,
+                        TrangThaiCu = oldStatus,
+                        TrangThaiMoi = "OVERLAP",
+                        ThoiGianGhiNhan = now
+                    });
+                }
+                var notifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
+                if (notifier != null)
+                    await notifier.NotifySlotChangedAsync(relatedSlot.MaViTri, "OVERLAP", relatedSlot.KhoangCachCm);
+                await PublishAsync($"{_settings.TopicPrefix.TrimEnd('/')}/slot/{relatedSlot.MaViTri}/cmd", "YELLOW", retain: false);
+            }
+
+            if (newlyClassified)
+            {
+                string message = $"Cảm biến ranh giới {boundary.Boundary} và cảm biến ô xác nhận xe lấn vạch giữa {boundary.LeftSlot} và {boundary.RightSlot}.";
+                db.NhatKyHeThongs.Add(new NhatKyHeThong
+                {
+                    LoaiSuKien = "BOUNDARY_OVERLAP",
+                    NguonSuKien = "ESP32",
+                    MucDo = "WARNING",
+                    NoiDung = message
+                });
+                await PublishAsync($"{_settings.TopicPrefix.TrimEnd('/')}/alert",
+                    JsonSerializer.Serialize(new { source = "BACKEND", @event = "BOUNDARY_OVERLAP", boundary = boundary.Boundary, between = new[] { boundary.LeftSlot, boundary.RightSlot }, message }),
+                    retain: false);
+                var notifier = scope.ServiceProvider.GetService<IParkingNotificationService>();
+                if (notifier != null)
+                    await notifier.NotifyAlertAsync("BOUNDARY_OVERLAP", message);
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     public static async Task<int> RestoreAndRecalculateOverlapFromDbAsync(

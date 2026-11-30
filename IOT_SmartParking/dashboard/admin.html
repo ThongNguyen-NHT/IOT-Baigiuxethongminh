@@ -1123,7 +1123,7 @@
     // Tải sơ đồ 40 ô đỗ xe
     async function loadSlots() {
       try {
-        const res = await fetch('/api/slots');
+        const res = await fetch('/api/slots', { cache: 'no-store' });
         if (!res.ok) return;
         slotsData = await res.json();
         renderSlotsGrid(slotsData);
@@ -1369,9 +1369,14 @@
     // 2. Biểu đồ tỷ lệ lấp đầy (SVG Donut tự vẽ)
     async function loadOccupancyChart() {
       try {
-        const res = await fetch('/api/thong-ke/ty-le-lap-day');
+        const res = await fetch('/api/slots', { cache: 'no-store' });
         if (!res.ok) return;
-        const d = await res.json();
+        const slots = await res.json();
+        const total = slots.length;
+        const coXe = slots.filter(slot => slot.trangThai === 'OCCUPIED' || slot.trangThai === 'OVERLAP').length;
+        const trong = slots.filter(slot => slot.trangThai === 'FREE').length;
+        const daDat = slots.filter(slot => ['HELD', 'BOOKED', 'BOOKED_FUTURE', 'GUIDING'].includes(slot.trangThai)).length;
+        const d = { tongSo: total, coXe, trong, daDat, tyLePhanTram: total ? Math.round((coXe / total) * 1000) / 10 : 0 };
         document.getElementById('donutPercentageText').textContent = `${d.tyLePhanTram}% Lấp Đầy`;
         renderDonutSvg(d);
       } catch (e) {
@@ -2053,6 +2058,7 @@
       return syncAllData();
     }).catch(() => syncAllData());
     startSignalR();
+    setInterval(() => { loadSlots(); loadOccupancyChart(); }, 5000);
   </script>
 </body>
 </html>

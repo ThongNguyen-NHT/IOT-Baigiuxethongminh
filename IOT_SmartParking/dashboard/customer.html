@@ -724,6 +724,24 @@
           <div class="bank-info-row"><span>Khung giờ quét mở cổng:</span><strong id="ticketGateWindow" style="color:#047857;">--:--</strong></div>
           <div class="bank-info-row"><span>Thời lượng:</span><span id="ticketDuration">1 giờ</span></div>
           <div class="bank-info-row"><span>Hạn gửi đến:</span><span id="ticketEndTime">--:--</span></div>
+          <div id="ticketVehicleStatusRow" class="bank-info-row" style="display:none;"><span>Trạng thái xe:</span><strong id="ticketVehicleStatus">--</strong></div>
+          <div id="ticketRemainingRow" class="bank-info-row" style="display:none;"><span>Thời gian còn lại:</span><strong id="ticketRemainingTime" style="color:#1769e0;">--:--</strong></div>
+        </div>
+
+        <div id="overstayPaymentBox" style="display:none;background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:14px;margin:0 0 14px;">
+          <strong style="color:#9a3412;">Cần thanh toán phụ thu để xe được qua cổng ra</strong>
+          <div style="margin:8px 0;">Số tiền: <strong id="overstayFeeAmount" style="color:#b91c1c;"></strong></div>
+          <p id="overstayPayMessage" style="font-size:.86rem;color:#7c2d12;margin:6px 0 10px;">Quét mã thanh toán hoặc chọn trả tiền mặt tại cổng ra.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="showOverstayQrButton" class="btn-primary" style="width:auto;" onclick="showOverstayQr()">Quét mã QR thanh toán</button>
+            <button id="cashOverstayButton" class="btn-secondary" style="width:auto;" onclick="requestOverstayCash()">Thanh toán tiền mặt tại cổng ra</button>
+          </div>
+          <div id="overstayQrPanel" style="display:none;text-align:center;background:white;border-radius:10px;padding:12px;margin-top:12px;">
+            <div style="font-size:.82rem;color:#475569;margin-bottom:8px;">Mã thanh toán phụ thu · đơn <span id="overstayQrOrderId"></span></div>
+            <div id="overstayQrCanvas" style="display:flex;justify-content:center;"></div>
+            <div style="font-size:.75rem;color:#64748b;margin-top:8px;">QR Demo: sau khi mô phỏng chuyển khoản, bấm xác nhận bên dưới.</div>
+            <button id="simulateOverstayQrPaymentButton" class="btn-primary" style="width:auto;margin-top:10px;display:none;" onclick="simulateOverstayQrPayment()">Xác nhận đã thanh toán QR (Demo)</button>
+          </div>
         </div>
 
         <!-- Dẫn đường vào ô -->
@@ -806,6 +824,7 @@
     let selectedDurationHours = 1;
     let selectedPrice = 20000;
     let currentActiveOrder = null;
+    let customerDemoMode = false;
     let guideDisplayedOrderId = null;
     let customerBookings = [];
     let timerInterval = null;
@@ -854,6 +873,7 @@
         if (res.ok) {
           const data = await res.json();
           syncServerTime(data.serverNow || data.serverNowUtc, data.timeScale);
+          customerDemoMode = data.demoMode === true;
 
           const demoBadge = document.getElementById('globalDemoModeBadge');
           const resetClockBtn = document.getElementById('globalBtnResetClock');
@@ -947,6 +967,9 @@
       // Tải sơ đồ ô và danh sách vé
       await loadSlotsForTargetTime();
       await loadMyBookings();
+      setInterval(() => {
+        if (currentActiveOrder?.trangThai === 'PAID' && currentActiveOrder.daMoCong !== true) loadMyBookings();
+      }, 5000);
     });
 
     function showToast(msg) {
@@ -1153,12 +1176,22 @@
           body: JSON.stringify(payload)
         });
 
-        if (!res.ok) {
-          const err = await res.json();
-          throw new Error(err.message || 'Lỗi đặt chỗ');
+        const responseText = await res.text();
+        let data = null;
+        if (responseText.trim()) {
+          try { data = JSON.parse(responseText); }
+          catch {
+            if (!res.ok) throw new Error(`API đặt chỗ trả HTTP ${res.status} nhưng phản hồi không phải JSON.`);
+            throw new Error('API đặt chỗ phản hồi không đúng định dạng. Hãy đồng bộ lại đơn trước khi thử đặt lần nữa.');
+          }
         }
-
-        const data = await res.json();
+        if (!res.ok) {
+          const message = data?.message || (res.status === 404
+            ? 'Không tìm thấy API đặt chỗ. Hãy khởi động lại backend và tải mới trang.'
+            : `Đặt chỗ bị từ chối (HTTP ${res.status}).`);
+          throw new Error(message);
+        }
+        if (!data) throw new Error(`API đặt chỗ trả HTTP ${res.status} nhưng không có dữ liệu đơn hàng.`);
         showToast('Giữ chỗ thành công! Vui lòng thanh toán.');
         vehicles.forEach(v => {
           const saved = JSON.parse(localStorage.getItem('smartParkingPlates') || '[]');
@@ -1170,7 +1203,6 @@
 
         await loadMyBookings();
         switchTab('active');
-        displayActiveOrder(data);
       } catch (err) {
         showToast('Thất bại: ' + err.message);
       } finally {
@@ -1197,7 +1229,13 @@
         document.getElementById('activeCount').textContent = activeOrders.length;
 
         if (activeOrders.length > 0) {
-          currentActiveOrder = activeOrders[0];
+          // API trả đơn mới nhất trước; ưu tiên vé của xe đã vào/đang đỗ để
+          // tạo thêm vé không làm đồng hồ của lượt gửi xe hiện tại bị nhảy.
+          const priority = { PARKED: 0, ENTERED: 1, PAID: 2, PENDING_PAYMENT: 3 };
+          currentActiveOrder = [...activeOrders].sort((a, b) =>
+            (priority[a.trangThai] ?? 4) - (priority[b.trangThai] ?? 4) ||
+            (Date.parse(a.thoiGianVaoCong || a.thoiGianHenT || 0) - Date.parse(b.thoiGianVaoCong || b.thoiGianHenT || 0))
+          )[0];
           displayActiveOrder(currentActiveOrder);
           document.getElementById('emptyActiveTicket').style.display = 'none';
         } else {
@@ -1289,6 +1327,29 @@
           : '--:--';
         document.getElementById('ticketDuration').textContent = order.goiThoiLuongGio + ' giờ';
         document.getElementById('ticketEndTime').textContent = formatTime(order.thoiGianKetThucDuKien);
+        const isParked = status === 'PARKED';
+        const overstayPaymentBox = document.getElementById('overstayPaymentBox');
+        const hasExitFee = isParked && Number(order.tienPhat || 0) > 0;
+        overstayPaymentBox.style.display = hasExitFee ? 'block' : 'none';
+        if (hasExitFee) {
+          document.getElementById('overstayFeeAmount').textContent = Number(order.tienPhat).toLocaleString('vi-VN') + ' VNĐ';
+          document.getElementById('overstayQrOrderId').textContent = '#' + order.maDon;
+          document.getElementById('overstayPayMessage').textContent = order.daYeuCauTienMatTaiCong
+            ? 'Đã báo nhân viên: khách sẽ thanh toán tiền mặt tại cổng ra.'
+            : 'Quét QR để thanh toán phụ thu hoặc chọn trả tiền mặt tại cổng ra.';
+          document.getElementById('cashOverstayButton').disabled = order.daYeuCauTienMatTaiCong;
+          document.getElementById('cashOverstayButton').textContent = order.daYeuCauTienMatTaiCong
+            ? 'Đã chọn tiền mặt tại cổng ra' : 'Thanh toán tiền mặt tại cổng ra';
+          document.getElementById('simulateOverstayQrPaymentButton').style.display = customerDemoMode ? 'inline-block' : 'none';
+        }
+        document.getElementById('ticketVehicleStatusRow').style.display = isParked ? 'flex' : 'none';
+        document.getElementById('ticketRemainingRow').style.display = isParked ? 'flex' : 'none';
+        if (isParked) {
+          const isMisparked = order.trangThaiXe === 'DO_LECH';
+          const vehicleStatus = document.getElementById('ticketVehicleStatus');
+          vehicleStatus.textContent = isMisparked ? 'Đỗ lệch — cần kiểm tra và đỗ lại' : 'Đã đỗ đúng vị trí';
+          vehicleStatus.style.color = isMisparked ? '#dc2626' : '#15803d';
+        }
 
         // Render QR Code EntryCode
         renderEntryQr(entryCode);
@@ -1296,13 +1357,14 @@
         // Cập nhật trạng thái nút Dẫn đường (Chỉ bật khi xe đã vào cổng ENTERED)
         const btnGuide = document.getElementById('btnGuide');
         const guideHint = document.getElementById('guideHintText');
-        if (status === 'PAID') {
+        const gateWasOpened = status === 'ENTERED' || status === 'PARKED' || order.daMoCong === true;
+        if (!gateWasOpened) {
           btnGuide.disabled = true;
           btnGuide.style.opacity = '0.45';
           btnGuide.style.cursor = 'not-allowed';
           btnGuide.style.background = '#64748b';
           btnGuide.style.boxShadow = 'none';
-          guideHint.textContent = 'ℹ️ Dải LED dẫn đường chỉ kích hoạt sau khi xe đã quét mã qua cổng vào (ENTERED).';
+          guideHint.textContent = 'ℹ️ Dải LED sẽ bật sau khi hệ thống xác thực QR mở cổng thành công.';
         } else {
           btnGuide.disabled = false;
           btnGuide.style.opacity = '1';
@@ -1338,10 +1400,12 @@
       hasAlerted2Min = false;
 
       const el = document.getElementById('timerCount');
+      const ticketRemaining = document.getElementById('ticketRemainingTime');
       const targetDate = parseDateUtc(targetDateInput);
 
       if (!targetDate) {
         el.textContent = '--:--';
+        if (ticketRemaining) ticketRemaining.textContent = '--:--';
         el.style.color = '#94a3b8';
         return;
       }
@@ -1355,6 +1419,7 @@
 
         if (diff <= 0) {
           el.textContent = 'Đã hết hạn';
+          if (ticketRemaining) ticketRemaining.textContent = 'Đã hết hạn';
           el.style.color = '#ef4444';
           clearInterval(timerInterval);
           return;
@@ -1364,6 +1429,7 @@
         const mins = Math.floor(totalSecs / 60);
         const secs = totalSecs % 60;
         el.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        if (ticketRemaining) ticketRemaining.textContent = el.textContent;
         el.style.color = mins < 2 ? '#ef4444' : '#38bdf8';
 
         // Cảnh báo toast khi còn dưới 2 phút
@@ -1374,11 +1440,77 @@
       }
     }
 
-    function switchPayTab(method) {
+    async function switchPayTab(method) {
       document.getElementById('payTabBank').classList.toggle('active', method === 'bank');
       document.getElementById('payTabCash').classList.toggle('active', method === 'cash');
       document.getElementById('payContentBank').style.display = method === 'bank' ? 'block' : 'none';
       document.getElementById('payContentCash').style.display = method === 'cash' ? 'block' : 'none';
+      if (method !== 'cash' || !currentActiveOrder || currentActiveOrder.trangThai !== 'PENDING_PAYMENT') return;
+      try {
+        const res = await fetch('/api/payment/cash/request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + currentToken },
+          body: JSON.stringify({ maDon: currentActiveOrder.maDon })
+        });
+        const responseText = await res.text();
+        let result = {};
+        if (responseText.trim()) {
+          try { result = JSON.parse(responseText); }
+          catch { result = { message: responseText.trim().slice(0, 240) }; }
+        }
+        if (!res.ok) {
+          const message = result.message || (res.status === 404
+            ? 'API chưa có endpoint báo thanh toán tại quầy. Hãy dừng và chạy lại backend rồi tải mới trang.'
+            : `Máy chủ từ chối yêu cầu (HTTP ${res.status}).`);
+          throw new Error(message);
+        }
+        showToast('Đã báo nhân viên. Hãy đưa mã đơn #' + currentActiveOrder.maDon + ' tại quầy để nhận CashCode.');
+      } catch (e) {
+        showToast('Lỗi chọn thanh toán tại quầy: ' + e.message);
+      }
+    }
+
+    function showOverstayQr() {
+      if (!currentActiveOrder || Number(currentActiveOrder.tienPhat || 0) <= 0) return;
+      if (!customerDemoMode) {
+        showToast('QR phụ thu đang dùng luồng mô phỏng. Vui lòng chọn tiền mặt tại cổng ra.');
+        return;
+      }
+      const panel = document.getElementById('overstayQrPanel');
+      panel.style.display = 'block';
+      renderFakeBankQr(Number(currentActiveOrder.tienPhat), `OVR${currentActiveOrder.maDon}`,
+        'overstayQrCanvas');
+    }
+
+    async function requestOverstayCash() {
+      if (!currentActiveOrder) return;
+      try {
+        const response = await fetch('/api/payment/overstay/cash-request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + currentToken },
+          body: JSON.stringify({ maDon: currentActiveOrder.maDon })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || 'Không ghi nhận được yêu cầu tiền mặt.');
+        showToast(data.message || 'Đã báo nhân viên thu tiền mặt tại cổng ra.');
+        await loadMyBookings();
+      } catch (error) { showToast(error.message); }
+    }
+
+    async function simulateOverstayQrPayment() {
+      if (!currentActiveOrder || !customerDemoMode) return;
+      try {
+        const response = await fetch('/api/demo/gate/out/overstay/confirm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + currentToken },
+          body: JSON.stringify({ orderId: currentActiveOrder.maDon })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || 'Thanh toán QR mô phỏng thất bại.');
+        showToast('Đã xác nhận thanh toán phụ thu. Cổng ra được mở.');
+        await loadMyBookings();
+        switchTab('active', { refresh: false });
+      } catch (error) { showToast(error.message); }
     }
 
     async function showPaidTicket(paymentResult) {
@@ -1438,7 +1570,7 @@
           },
           body: JSON.stringify({
             maDon: currentActiveOrder.maDon,
-            cashCode: code
+            maCashCode: cleanCode
           })
         });
 
@@ -1501,11 +1633,16 @@
       if (!slot) return;
 
       try {
-        const res = await fetch(`/api/gate/guide-path/${slot}`, {
+        const res = await fetch(`/api/gate/guide-path/${encodeURIComponent(slot)}?orderId=${encodeURIComponent(currentActiveOrder.maDon)}`, {
           headers: { 'Authorization': 'Bearer ' + currentToken }
         });
-        if (!res.ok) throw new Error('Không thể lấy đường đi');
-        const guideData = await res.json();
+        const responseText = await res.text();
+        let guideData = {};
+        if (responseText.trim()) {
+          try { guideData = JSON.parse(responseText); }
+          catch { throw new Error(`API dẫn đường trả HTTP ${res.status} với phản hồi không hợp lệ.`); }
+        }
+        if (!res.ok) throw new Error(guideData.message || `Không thể bật dải đèn (HTTP ${res.status}).`);
 
         showToast(`Đã bật dải đèn LED dẫn đường tới ô ${slot}!`);
         renderGuideMiniMap(slot, guideData.path || []);
@@ -1597,8 +1734,8 @@
       });
     }
 
-    function renderFakeBankQr(amount, content) {
-      const el = document.getElementById('bankQrCanvas');
+    function renderFakeBankQr(amount, content, targetId = 'bankQrCanvas') {
+      const el = document.getElementById(targetId);
       el.innerHTML = '';
       const qrPayload = `VIETQR|VCB|9999888866|${amount}|${content}`;
       new QRCode(el, {

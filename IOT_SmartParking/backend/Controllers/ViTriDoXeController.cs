@@ -69,6 +69,16 @@ public class ViTriDoXeController : ControllerBase
                         x.DonDatCho.TrangThai != "COMPLETED" &&
                         x.DonDatCho.TrangThai != "ABANDONED")
             .ToListAsync();
+        var activeOrderIds = activeOrders.Select(x => x.MaDon).Distinct().ToList();
+        var latestDemoChoices = activeOrderIds.Count == 0
+            ? new Dictionary<long, NhatKyHeThong>()
+            : (await _db.NhatKyHeThongs.AsNoTracking()
+                    .Where(x => x.MaDon.HasValue && activeOrderIds.Contains(x.MaDon.Value) &&
+                                (x.LoaiSuKien == "SIMULATED_MISPARK" || x.LoaiSuKien == "SIMULATED_PARKING"))
+                    .OrderByDescending(x => x.MaNhatKy)
+                    .ToListAsync())
+                .GroupBy(x => x.MaDon!.Value)
+                .ToDictionary(group => group.Key, group => group.First());
 
         var result = slots.Select(slot =>
         {
@@ -103,7 +113,17 @@ public class ViTriDoXeController : ControllerBase
                 }
                 else if (currentBooking.DonDatCho.TrangThai == "PARKED")
                 {
-                    effectiveStatus = "OCCUPIED";
+                    if (latestDemoChoices.TryGetValue(currentBooking.MaDon, out var demoChoice) &&
+                        (demoChoice.MaViTri == slot.MaViTri ||
+                         (string.IsNullOrEmpty(demoChoice.MaViTri) &&
+                          activeOrders.Count(o => o.MaDon == currentBooking.MaDon) == 1)))
+                    {
+                        effectiveStatus = demoChoice.LoaiSuKien == "SIMULATED_MISPARK" ? "OVERLAP" : "OCCUPIED";
+                    }
+                    else
+                    {
+                        effectiveStatus = slot.TrangThai == "OVERLAP" ? "OVERLAP" : "OCCUPIED";
+                    }
                 }
             }
 

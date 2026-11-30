@@ -16,7 +16,8 @@ public class ParkingPolicySettings
         get => PenaltyPerMinute;
         set => PenaltyPerMinute = value;
     }
-    public int OverstayGraceMin { get; set; } = 15;
+    public int OverstayGraceMin { get; set; } = 30;
+    public decimal OverstayFeePerBlock { get; set; } = 10000m;
     public int ScanRetryLimit { get; set; } = 3;
     public double BookableRatio { get; set; } = 0.7;
     public int MinGapBetweenBookingsMin { get; set; } = 15;

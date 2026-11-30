@@ -374,9 +374,76 @@ public class DemoController : ControllerBase
         return Ok(response);
     }
 
+    [HttpGet("vehicles")]
+    public async Task<IActionResult> GetDemoVehicles()
+    {
+        CheckDemoMode();
+
+        var orders = await _db.DonDatChos.AsNoTracking()
+            .Include(order => order.DonDatChoViTris)
+            .Where(order => order.TrangThai == "PAID" || order.TrangThai == "ENTERED" ||
+                order.TrangThai == "PARKED" || order.TrangThai == "OVERSTAY" ||
+                order.TrangThai == "COMPLETED" || order.TrangThai == "ABANDONED")
+            .OrderByDescending(order => order.ThoiGianVaoCong ?? order.ThoiGianDat)
+            .Take(100)
+            .ToListAsync();
+
+        var orderIds = orders.Select(order => order.MaDon).ToArray();
+        var misparkIds = await _db.NhatKyHeThongs.AsNoTracking()
+            .Where(log => log.MaDon.HasValue && orderIds.Contains(log.MaDon.Value) && log.LoaiSuKien == "SIMULATED_MISPARK")
+            .Select(log => log.MaDon!.Value)
+            .Distinct()
+            .ToListAsync();
+
+        return Ok(orders.Select(order =>
+        {
+            var detail = order.DonDatChoViTris.FirstOrDefault();
+            return new
+            {
+                orderId = order.MaDon,
+                slotId = detail?.MaViTri,
+                plate = detail?.BienSo,
+                status = order.TrangThai,
+                state = order.TrangThai is "COMPLETED" or "ABANDONED" ? "EXITED" :
+                    order.TrangThai == "PAID" ? "AT_GATE" :
+                    order.TrangThai == "ENTERED" ? "ENTERING" :
+                    order.ThoiGianRaCong.HasValue ? "EXITING" : "PARKED",
+                checkpoint = order.GhiChu?.Contains("[CP:CP2]", StringComparison.Ordinal) == true ? "CP2" :
+                    order.GhiChu?.Contains("[CP:CP1]", StringComparison.Ordinal) == true ? "CP1" : null,
+                choice = misparkIds.Contains(order.MaDon) ? "MISpark" : detail?.TrangThai == "OCCUPIED" ? "CORRECT" : null,
+                entryTime = order.ThoiGianVaoCong,
+                exitTime = order.ThoiGianRaCong,
+                expectedEnd = order.ThoiGianKetThucDuKien,
+                penaltyFee = order.TienPhat
+            };
+        }));
+    }
+
     [HttpGet("/api/boundaries")]
     [AllowAnonymous]
-    public IActionResult GetBoundaries() => Ok(MqttBackgroundService.GetBoundaryStates());
+    public async Task<IActionResult> GetBoundaries()
+    {
+        var rows = await _db.NhatKyHeThongs.AsNoTracking()
+            .Where(log => log.LoaiSuKien == "BOUNDARY_STATE" && log.NoiDung != null)
+            .OrderByDescending(log => log.ThoiGianGhiNhan)
+            .Select(log => log.NoiDung!)
+            .Take(100)
+            .ToListAsync();
+        var snapshots = new List<MqttBackgroundService.BoundarySnapshot>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string content in rows)
+        {
+            try
+            {
+                var snapshot = System.Text.Json.JsonSerializer.Deserialize<MqttBackgroundService.BoundarySnapshot>(content);
+                if (snapshot != null && seen.Add(snapshot.Boundary)) snapshots.Add(snapshot);
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
+
+        MqttBackgroundService.RestoreBoundaryStates(snapshots);
+        return Ok(snapshots.OrderBy(snapshot => snapshot.Boundary));
+    }
 
     [HttpPost("boundary/{id}")]
     public async Task<IActionResult> DemoBoundaryState(string id, [FromBody] DemoBoundaryStateRequest request)
@@ -454,22 +521,27 @@ public class DemoController : ControllerBase
         {
             order.TrangThai = "PARKED";
             order.ThoiGianKetThucDuKien = now.AddHours(order.GoiThoiLuongGio);
-            foreach (var detail in order.DonDatChoViTris)
-            {
-                detail.TrangThai = "OCCUPIED";
-                detail.ThoiGianVaoO ??= now;
-            }
+        }
+        foreach (var detail in order.DonDatChoViTris)
+        {
+            // DonDatCho_ViTri.TrangThai only allows ASSIGNED/GUIDING/OCCUPIED/COMPLETED/CANCELLED.
+            // OVERLAP belongs to the live parking-slot state; the SIMULATED_MISPARK log records
+            // the driver's mispark choice without violating the booking-detail CHECK constraint.
+            detail.TrangThai = "OCCUPIED";
+            detail.ThoiGianVaoO ??= now;
         }
 
+        string parkingChoiceMessage = request.IsMispark
+            ? $"Mô phỏng ghi nhận đơn {order.MaDon} đỗ lệch tại ô {assignedSlot.MaViTri}. Không sửa giá trị cảm biến vật lý."
+            : $"Mô phỏng ghi nhận đơn {order.MaDon} đỗ đúng tại ô {assignedSlot.MaViTri}. Không sửa giá trị cảm biến vật lý.";
         _db.NhatKyHeThongs.Add(new NhatKyHeThong
         {
             MaDon = order.MaDon,
+            MaViTri = assignedSlot.MaViTri,
             LoaiSuKien = request.IsMispark ? "SIMULATED_MISPARK" : "SIMULATED_PARKING",
             NguonSuKien = "DEMO_2D",
             MucDo = request.IsMispark ? "WARNING" : "INFO",
-            NoiDung = request.IsMispark
-                ? $"Mô phỏng ghi nhận đơn {order.MaDon} đỗ lệch tại ô {assignedSlot.MaViTri}. Không sửa giá trị cảm biến vật lý."
-                : $"Mô phỏng ghi nhận đơn {order.MaDon} đỗ đúng tại ô {assignedSlot.MaViTri}. Không sửa giá trị cảm biến vật lý."
+            NoiDung = parkingChoiceMessage
         });
         await _db.SaveChangesAsync();
 
@@ -478,6 +550,8 @@ public class DemoController : ControllerBase
         await _notifier.NotifySlotChangedAsync(parkingSlot.MaViTri, newSlotStatus, parkingSlot.KhoangCachCm, assignedSlot.BienSo, order.MaDon);
         await _notifier.NotifySlotsReloadAsync();
         await _notifier.NotifySystemLogAsync(request.IsMispark ? "SIMULATED_MISPARK" : "SIMULATED_PARKING", request.IsMispark ? "WARNING" : "INFO", $"Đơn #{order.MaDon} chọn {(request.IsMispark ? "đỗ lệch" : "đỗ đúng")} tại {assignedSlot.MaViTri}.", "DEMO_2D");
+        if (request.IsMispark)
+            await _notifier.NotifyAlertAsync("SIMULATED_MISPARK", parkingChoiceMessage, new { orderId = order.MaDon, slotId = assignedSlot.MaViTri, source = "DEMO_2D" });
 
         return Ok(new
         {
@@ -710,7 +784,7 @@ public class DemoController : ControllerBase
         CheckDemoMode();
         try
         {
-            var res = await _gateService.ScanGateInAsync(request);
+            var res = await _gateService.ScanGateInAsync(request, allowQrOnlySimulation: string.IsNullOrWhiteSpace(request.BienSo));
             return Ok(res);
         }
         catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
@@ -731,6 +805,27 @@ public class DemoController : ControllerBase
         }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
         catch (Exception ex) { return BadRequest(new { message = ex.Message }); }
+    }
+
+    [HttpPost("gate/out/overstay/confirm")]
+    public async Task<IActionResult> DemoConfirmOverstayPayment([FromBody] OverstayConfirmRequest request)
+    {
+        CheckDemoMode();
+        var order = await _db.DonDatChos.AsNoTracking().FirstOrDefaultAsync(item => item.MaDon == request.OrderId);
+        if (order == null) return NotFound(new { message = $"Không tìm thấy đơn #{request.OrderId}." });
+        if (order.TrangThai != "PARKED" || order.TienPhat <= 0)
+            return Conflict(new { message = "Đơn chưa có khoản phụ thu quá giờ cần thanh toán." });
+        if (request.AmountPaid.HasValue && request.AmountPaid.Value != order.TienPhat)
+            return Conflict(new { message = $"Khoản cần thanh toán là {order.TienPhat:N0}đ." });
+
+        var result = await _gateService.ConfirmOverstayPaymentAsync(new OverstayConfirmRequest
+        {
+            OrderId = order.MaDon,
+            AmountPaid = order.TienPhat,
+            StaffNote = "Mô phỏng 2D xác nhận thanh toán QR phụ thu quá giờ",
+            PaymentMethod = "CHUYEN_KHOAN"
+        }, "DEMO_2D");
+        return Ok(result);
     }
 
     /// <summary>
@@ -1356,10 +1451,9 @@ public class DemoController : ControllerBase
                 await _gateService.ProcessGateInPassAsync(order.MaDon);
                 await _gateService.ProcessSlotTelemetryAsync(slotId, GetParkedDistanceCm(), "DEMO"); // PARKED
                 steps.Add($"Xe đỗ vào ô {slotId} (PARKED), gói thời lượng: 1 giờ.");
-
-                // Tua 75 phút (quá hạn 15 phút)
-                _timeProvider.Advance(TimeSpan.FromMinutes(75));
-                steps.Add("Tua nhanh đồng hồ +75 phút (quá giờ đã đặt 15 phút).");
+                // Advance 90 minutes: 30 minutes over the booked duration.
+                _timeProvider.Advance(TimeSpan.FromMinutes(90));
+                steps.Add("Advanced 90 minutes; the order is 30 minutes overdue.");
 
                 // Quét cổng ra
                 var outScan = await _gateService.ScanGateOutAsync(new GateOutScanRequest { OrderId = order.MaDon, BienSo = "51H-999.00" });
@@ -1379,8 +1473,8 @@ public class DemoController : ControllerBase
                 var slot = await _db.ViTriDoXes.AsNoTracking().FirstOrDefaultAsync(s => s.MaViTri == slotId);
 
                 string afterState = $"Đơn #{order.MaDon}: {reloaded?.TrangThai}, Tiền phạt thu: {reloaded?.TienPhat:N0}đ, Ô {slotId}: {slot?.TrangThai}.";
-                string actual = $"Cổng ra chặn xe OVERSTAY quá 15 phút, tính phạt đúng {outScan.PenaltyFee:N0}đ (15 phút × 200đ/phút). Sau khi Staff thu tiền, đơn chuyển sang {reloaded?.TrangThai}, ô {slotId} về {slot?.TrangThai}.";
-                bool passed = outScan.RequireStaffPayment && outScan.PenaltyFee == 3000m && reloaded?.TrangThai == "COMPLETED";
+                string actual = $"Cong ra chan sau 30 phut qua han; phi {outScan.PenaltyFee:N0} VND. Nhan vien da thu; don {reloaded?.TrangThai}; o {slotId}: {slot?.TrangThai}.";
+                bool passed = outScan.RequireStaffPayment && outScan.PenaltyFee == 10000m && reloaded?.TrangThai == "COMPLETED";
 
                 // Cleanup:
                 _timeProvider.ResetOffset();
@@ -1393,10 +1487,10 @@ public class DemoController : ControllerBase
                 {
                     scenarioId = 10,
                     name = "Xe đỗ quá giờ đặt (OVERSTAY) & Thu phạt tại cổng",
-                    description = "Xe đỗ quá thời hạn đã mua -> Chặn cổng ra, tính phí phạt theo phút (200đ/phút), Staff thu tiền thì mở cổng.",
+                    description = "Qua 30 phut, thu 10.000 VND moi block 30 phut; nhan vien xac nhan de mo cong.",
                     beforeState,
                     afterState,
-                    expected = "Quá giờ 15 phút -> Chặn cổng ra, tính phí phạt 3.000đ (200đ/phút), Staff thu tiền thì mở cổng.",
+                    expected = "Qua han 30 phut: thu 10.000 VND; moi block 30 phut tiep theo cong them 10.000 VND.",
                     actual,
                     passed,
                     steps
