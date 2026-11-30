@@ -185,10 +185,8 @@ public class ParkingTimeoutWorker : BackgroundService
         }
 
         // 3. Quét đơn ENTERED quá hạn tìm ô (HanDoVaoO) mà chưa đỗ xe vào ô
-        var enteredExpiredOrderIds = await db.DonDatChos
-            .Where(d => d.TrangThai == "ENTERED" && d.HanDoVaoO != null && d.HanDoVaoO < now)
-            .Select(d => d.MaDon)
-            .ToListAsync(ct);
+        // Không hết hạn đơn ENTERED: xe có thể đi tới ô sau khi qua cổng mà không giới hạn thời gian.
+        var enteredExpiredOrderIds = new List<long>();
 
         foreach (var orderId in enteredExpiredOrderIds)
         {

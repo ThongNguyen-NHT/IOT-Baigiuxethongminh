@@ -2,6 +2,7 @@ using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Data.SqlClient;
 using Microsoft.IdentityModel.Tokens;
 using SmartParking.Api.Configuration;
 using SmartParking.Api.Data;
@@ -20,8 +21,18 @@ string jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "SmartParking.Api";
 string jwtAudience = builder.Configuration["Jwt:Audience"] ?? "SmartParking.Dashboard";
 
 // 2. Controllers & SignalR
-builder.Services.AddControllers();
-builder.Services.AddSignalR();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
+        options.JsonSerializerOptions.Converters.Add(new NullableUtcDateTimeJsonConverter());
+    });
+builder.Services.AddSignalR()
+    .AddJsonProtocol(options =>
+    {
+        options.PayloadSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
+        options.PayloadSerializerOptions.Converters.Add(new NullableUtcDateTimeJsonConverter());
+    });
 
 // 3. TimeProvider voi TimeScale & Time Travel
 builder.Services.AddSingleton<ScaledTimeProvider>();
@@ -105,6 +116,60 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// Global Exception Handler - trả về JSON dễ hiểu thay vì 500 trắng
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Exception ex)
+    {
+        var logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("GlobalExceptionHandler");
+        logger.LogError(ex, "Unhandled exception while processing {Method} {Path}", context.Request.Method, context.Request.Path);
+
+        if (!context.Response.HasStarted)
+        {
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            context.Response.ContentType = "application/json; charset=utf-8";
+            var sqlException = GetSqlException(ex);
+            bool schemaError = sqlException?.Number is 207 or 208;
+            bool constraintError = sqlException?.Number == 547;
+            int statusCode = schemaError ? StatusCodes.Status503ServiceUnavailable
+                : constraintError ? StatusCodes.Status409Conflict
+                : StatusCodes.Status500InternalServerError;
+            var errorResponse = new
+            {
+                success = false,
+                statusCode,
+                code = schemaError ? "DATABASE_SCHEMA_MISMATCH"
+                    : constraintError ? "DATABASE_CONSTRAINT_CONFLICT" : "INTERNAL_ERROR",
+                message = schemaError
+                    ? "Cơ sở dữ liệu chưa đúng phiên bản với ứng dụng. Hãy chạy lại QL_BAIGIUXE_IOT.sql rồi tải lại trang."
+                    : constraintError
+                        ? "Dữ liệu không phù hợp với quy tắc hiện tại. Hãy đồng bộ lại và thử lại."
+                        : "Hệ thống gặp lỗi khi xử lý yêu cầu. Vui lòng thử lại hoặc báo nhân viên quản trị.",
+                path = context.Request.Path.Value,
+                timestamp = DateTime.UtcNow,
+                traceId = context.TraceIdentifier
+            };
+            context.Response.StatusCode = statusCode;
+            await context.Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(errorResponse));
+        }
+    }
+});
+
+// Kiểm tra schema CSDL so với models khi khởi động
+using (var startupScope = app.Services.CreateScope())
+{
+    var startupDb = startupScope.ServiceProvider.GetRequiredService<SmartParkingDbContext>();
+    var startupLogger = startupScope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    if (startupDb.Database.IsSqlServer())
+    {
+        DatabaseSchemaValidator.ValidateSqlServer(startupDb, startupLogger);
+    }
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -141,3 +206,14 @@ app.MapHub<ParkingHub>("/hub/parking").AllowAnonymous();
 app.MapControllers();
 
 app.Run();
+
+static SqlException? GetSqlException(Exception exception)
+{
+    for (Exception? current = exception; current != null; current = current.InnerException)
+    {
+        if (current is SqlException sqlException)
+            return sqlException;
+    }
+
+    return null;
+}

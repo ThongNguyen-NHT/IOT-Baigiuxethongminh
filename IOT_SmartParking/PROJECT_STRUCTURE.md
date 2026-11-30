@@ -105,3 +105,12 @@ IOT_SmartParking/
 ├── QL_BAIGIUXE_IOT.sql                    # Script SQL khởi tạo Database chính (Idempotent)
 └── QL_BAIGIUXE_IOT_TEST.sql               # Script SQL khởi tạo Database kiểm thử độc lập
 ```
+
+## Các phần bổ sung đã hoàn thiện
+
+- `dashboard/gate.html`, `hardware.html`, `simulation.html`: kiosk cổng, phần cứng ảo và sơ đồ 2D.
+- `dashboard/customer.html`, `staff.html`, `admin.html`: quy trình khách, vận hành nhân viên và quản trị.
+- `src/main.cpp`, `wokwi/row_e/diagram.json`: chế độ overhead và 7 cảm biến ranh giới hàng E.
+- `backend/Services/SensorDistanceRules.cs`, `backend/Controllers/ViTriDoXeController.cs`: phân loại khoảng cách và hiệu chuẩn baseline.
+- `test/SmartParking.Tests/OverheadSensorTests.cs`: kiểm thử overhead, boundary và tích hợp SQL Server.
+- `docs/KIEM-THU-THU-CONG.md`, `docs/KIEM-THU-MO-PHONG-2D.md`, `docs/BAO-CAO-CUOI.md`: checklist và báo cáo.

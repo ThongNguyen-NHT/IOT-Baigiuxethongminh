@@ -31,6 +31,38 @@ public class PaymentController : ControllerBase
         return User.FindFirstValue(ClaimTypes.Role) ?? "Customer";
     }
 
+    [HttpPost("api/payment/cash/request")]
+    [Authorize(Roles = "Customer,Staff,Admin")]
+    public async Task<IActionResult> RequestCashPayment([FromBody] CreateCashCodeRequest request)
+    {
+        try
+        {
+            await _orderService.RequestCashPaymentAsync(request.MaDon, GetCurrentUserId(), GetCurrentUserRole());
+            return Ok(new { success = true, message = "Đã báo nhân viên chuẩn bị thu tiền mặt tại quầy.", maDon = request.MaDon });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("api/payment/overstay/cash-request")]
+    [Authorize(Roles = "Customer,Staff,Admin")]
+    public async Task<IActionResult> RequestOverstayCashPayment([FromBody] CreateCashCodeRequest request)
+    {
+        try
+        {
+            await _orderService.RequestOverstayCashPaymentAsync(request.MaDon, GetCurrentUserId(), GetCurrentUserRole());
+            return Ok(new { success = true, message = "Đã ghi nhận yêu cầu thanh toán phụ thu bằng tiền mặt tại cổng ra.", maDon = request.MaDon });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+    }
+
     /// <summary>
     /// Webhook ngân hàng thật: Bắt buộc chữ ký HMAC-SHA256 (X-Signature) và timestamp chống replay (X-Timestamp).
     /// </summary>

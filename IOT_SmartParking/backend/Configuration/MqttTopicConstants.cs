@@ -8,9 +8,11 @@ public static class MqttTopicConstants
 {
     // 1. Ô đỗ (Slots)
     public const string SlotStateFilter = "slot/+/state";       // Thiết bị -> Server (Cự ly cảm biến siêu âm)
+    public const string BoundaryStateFilter = "boundary/+/state"; // Board hàng E -> Server (cảm biến ranh giới)
     public const string SlotCmdFilter = "slot/+/cmd";           // Server -> Thiết bị (Lệnh điều khiển đèn ô đỗ)
 
     public static string SlotState(string prefix, string slotId) => $"{prefix.TrimEnd('/')}/slot/{slotId}/state";
+    public static string BoundaryState(string prefix, string boundaryId) => $"{prefix.TrimEnd('/')}/boundary/{boundaryId}/state";
     public static string SlotCmd(string prefix, string slotId) => $"{prefix.TrimEnd('/')}/slot/{slotId}/cmd";
 
     // 2. Dẫn đường & Hiển thị (Guide & Display)

@@ -77,6 +77,10 @@ BEGIN
 END;
 GO
 
+IF COL_LENGTH('dbo.ViTriDoXe', 'BaselineCm') IS NULL
+    ALTER TABLE dbo.ViTriDoXe ADD BaselineCm DECIMAL(8,2) NULL;
+GO
+
 /* ============================================================
    BANG 3: DUONG DAN DEN NEOPIXEL (MAPPING CHO 40 O)
    ============================================================ */
@@ -336,11 +340,31 @@ BEGIN
         PixelOffset INT NOT NULL CONSTRAINT DF_ThietBi_Test_PixelOffset DEFAULT 0,
         PixelCount INT NOT NULL CONSTRAINT DF_ThietBi_Test_PixelCount DEFAULT 8,
         TrangThai VARCHAR(20) NOT NULL CONSTRAINT DF_ThietBi_Test_TrangThai DEFAULT 'ONLINE',
+        LaThietBiAo BIT NOT NULL CONSTRAINT DF_ThietBi_Test_LaThietBiAo DEFAULT 0,
         LanCapNhat DATETIME2(0) NULL CONSTRAINT DF_ThietBi_Test_LanCapNhat DEFAULT SYSDATETIME(),
 
         CONSTRAINT PK_ThietBi_Test PRIMARY KEY (MaThietBi)
     );
 END;
+GO
+
+-- Migration dam bao chay lai nhieu lan tren moi DB cu/moi
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.ThietBi') AND name = 'LaThietBiAo')
+BEGIN
+    ALTER TABLE dbo.ThietBi ADD LaThietBiAo BIT NOT NULL CONSTRAINT DF_ThietBi_Test_LaThietBiAo DEFAULT 0;
+END;
+GO
+UPDATE dbo.ThietBi SET LaThietBiAo = 1 WHERE MaThietBi IN ('esp32_row_a', 'esp32_row_b', 'esp32_row_c', 'esp32_row_d');
+UPDATE dbo.ThietBi SET LaThietBiAo = 0 WHERE MaThietBi IN ('esp32_gate', 'esp32_row_e');
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.ViTriDoXe') AND name = 'LaViTriAo')
+BEGIN
+    ALTER TABLE dbo.ViTriDoXe ADD LaViTriAo BIT NOT NULL CONSTRAINT DF_ViTriDoXe_Test_LaViTriAo DEFAULT 0;
+END;
+GO
+UPDATE dbo.ViTriDoXe SET LaViTriAo = 0 WHERE Hang = 'E';
+UPDATE dbo.ViTriDoXe SET LaViTriAo = 1 WHERE Hang IN ('A', 'B', 'C', 'D');
 GO
 
 /* ============================================================
@@ -427,8 +451,15 @@ GO
 IF NOT EXISTS (SELECT 1 FROM dbo.TaiKhoan WHERE TenDangNhap = 'customer02')
 BEGIN
     INSERT INTO dbo.TaiKhoan (TenDangNhap, MatKhauHash, HoTen, VaiTro, SoDienThoai, Email)
-    VALUES ('customer02', 'PBKDF2$SHA256$100000$58C958D1D598D7F0BA2C9775C54E770B$29663DA0263467058CD89B039F1782F94F38D8455B4C4A5884B538F9FAD2C9FD', N'Khách hàng Demo 02', 'Customer', '0987654322', 'customer02@smartparking.local');
+    VALUES ('customer02', 'PBKDF2$SHA256$100000$1032547698BADCFE0123456789ABCDEF$F673A19B99A10811BEFAAD83BB209CEA149D9147A117E2F35A7BE5F6C0D8DA82', N'Khách hàng Demo 02', 'Customer', '0987654322', 'customer02@smartparking.local');
 END;
+GO
+
+-- Sửa hash cũ bị sao chép từ customer01; chỉ cập nhật đúng giá trị seed sai đã biết.
+UPDATE dbo.TaiKhoan
+SET MatKhauHash = 'PBKDF2$SHA256$100000$1032547698BADCFE0123456789ABCDEF$F673A19B99A10811BEFAAD83BB209CEA149D9147A117E2F35A7BE5F6C0D8DA82'
+WHERE TenDangNhap = 'customer02'
+  AND MatKhauHash = 'PBKDF2$SHA256$100000$58C958D1D598D7F0BA2C9775C54E770B$29663DA0263467058CD89B039F1782F94F38D8455B4C4A5884B538F9FAD2C9FD';
 GO
 
 /* ============================================================
@@ -540,6 +571,69 @@ END;
 GO
 
 
+-- Cac bang phien gui xe va phuong tien duoc EF/API su dung (tuong thich schema cu).
+IF OBJECT_ID('dbo.PhuongTien', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.PhuongTien
+    (
+        MaPhuongTien INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_PhuongTien_Test PRIMARY KEY,
+        BienSo VARCHAR(20) NOT NULL,
+        TenChuXe NVARCHAR(100) NOT NULL,
+        SoDienThoai VARCHAR(15) NULL,
+        NgayTao DATETIME2(0) NOT NULL CONSTRAINT DF_PhuongTien_Test_NgayTao DEFAULT SYSDATETIME()
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.PhuongTien') AND name = 'UQ_PhuongTien_BienSo')
+    CREATE UNIQUE INDEX UQ_PhuongTien_BienSo ON dbo.PhuongTien(BienSo);
+GO
+
+IF OBJECT_ID('dbo.PhienGuiXe', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.PhienGuiXe
+    (
+        MaPhien BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_PhienGuiXe_Test PRIMARY KEY,
+        MaPhuongTien INT NOT NULL,
+        MaPhienESP32 VARCHAR(80) NULL,
+        MaNhanXe VARCHAR(6) NOT NULL,
+        ThoiGianVao DATETIME2(0) NOT NULL CONSTRAINT DF_PhienGuiXe_Test_ThoiGianVao DEFAULT SYSDATETIME(),
+        ThoiGianRa DATETIME2(0) NULL,
+        TrangThai VARCHAR(12) NOT NULL CONSTRAINT DF_PhienGuiXe_Test_TrangThai DEFAULT 'PARKING',
+        DonGiaMoiPhut DECIMAL(18,0) NOT NULL CONSTRAINT DF_PhienGuiXe_Test_DonGiaMoiPhut DEFAULT 2000,
+        SoPhutTinhPhi INT NULL,
+        TongTien DECIMAL(18,0) NULL,
+        GhiChu NVARCHAR(500) NULL,
+        CONSTRAINT FK_PhienGuiXe_Test_PhuongTien FOREIGN KEY (MaPhuongTien) REFERENCES dbo.PhuongTien(MaPhuongTien)
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.PhienGuiXe') AND name = 'IX_PhienGuiXe_ThoiGianVao')
+    CREATE INDEX IX_PhienGuiXe_ThoiGianVao ON dbo.PhienGuiXe(ThoiGianVao DESC);
+GO
+
+IF OBJECT_ID('dbo.ChiTietViTriDo', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ChiTietViTriDo
+    (
+        MaChiTiet BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_ChiTietViTriDo_Test PRIMARY KEY,
+        MaPhien BIGINT NOT NULL,
+        MaViTri VARCHAR(4) NOT NULL,
+        ThoiGianBatDau DATETIME2(0) NOT NULL CONSTRAINT DF_ChiTietViTriDo_Test_ThoiGianBatDau DEFAULT SYSDATETIME(),
+        ThoiGianGiaiPhong DATETIME2(0) NULL,
+        CONSTRAINT FK_ChiTietViTriDo_Test_Phien FOREIGN KEY (MaPhien) REFERENCES dbo.PhienGuiXe(MaPhien) ON DELETE CASCADE,
+        CONSTRAINT FK_ChiTietViTriDo_Test_ViTri FOREIGN KEY (MaViTri) REFERENCES dbo.ViTriDoXe(MaViTri) ON DELETE CASCADE
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.ChiTietViTriDo') AND name = 'IX_ChiTietViTriDo_MaPhien')
+    CREATE INDEX IX_ChiTietViTriDo_MaPhien ON dbo.ChiTietViTriDo(MaPhien);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.ChiTietViTriDo') AND name = 'UQ_ChiTietViTriDo_Phien_ViTri')
+    CREATE UNIQUE INDEX UQ_ChiTietViTriDo_Phien_ViTri ON dbo.ChiTietViTriDo(MaPhien, MaViTri);
+GO
+
 -- Seed 6 thiet bi ESP32 (1 gate, 5 hang o)
 IF NOT EXISTS (SELECT 1 FROM dbo.ThietBi WHERE MaThietBi = 'esp32_gate')
 BEGIN
@@ -561,7 +655,7 @@ SELECT TenDangNhap, VaiTro, LEFT(MatKhauHash,12) FROM TaiKhoan;  -- 3 tài kho�
 SELECT COUNT(*) FROM DuongDanDen;                       -- mong đợi 40 ô có đường đi
 
 
-SELECT COUNT(*) AS SoBang FROM sys.tables;   -- mong đợi 12 (nếu agent tính cả bảng cũ thì có thể nhiều hơn, so với danh sách agent liệt kê)
+SELECT COUNT(*) AS SoBang FROM sys.tables;   -- mong đợi 15 bang (bao gom 3 bang phien gui xe/phuong tien)
 
 SELECT i.name, COUNT(*) AS SoLan
 FROM sys.indexes i

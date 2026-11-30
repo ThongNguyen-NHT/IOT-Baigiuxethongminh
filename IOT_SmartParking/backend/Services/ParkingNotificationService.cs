@@ -7,19 +7,23 @@ public class ParkingNotificationService : IParkingNotificationService
 {
     private readonly IHubContext<ParkingHub> _hubContext;
     private readonly ILogger<ParkingNotificationService> _logger;
+    private readonly TimeProvider _timeProvider;
 
     public ParkingNotificationService(
         IHubContext<ParkingHub> hubContext,
-        ILogger<ParkingNotificationService> logger)
+        ILogger<ParkingNotificationService> logger,
+        TimeProvider? timeProvider = null)
     {
         _hubContext = hubContext;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task NotifySlotChangedAsync(string slotId, string status, decimal? distanceCm, string? plate = null, long? orderId = null)
     {
         try
         {
+            var nowUtc = _timeProvider.GetUtcNow();
             await _hubContext.Clients.All.SendAsync("SlotUpdated", new
             {
                 slotId,
@@ -27,7 +31,8 @@ public class ParkingNotificationService : IParkingNotificationService
                 distanceCm,
                 plate,
                 orderId,
-                updatedAt = DateTime.UtcNow
+                serverNow = nowUtc.UtcDateTime,
+                updatedAt = nowUtc.UtcDateTime
             });
         }
         catch (Exception ex)
@@ -124,11 +129,29 @@ public class ParkingNotificationService : IParkingNotificationService
         }
     }
 
+    public async Task NotifyDeviceChangedAsync(string deviceId, string status, DateTime lastUpdate)
+    {
+        try
+        {
+            await _hubContext.Clients.All.SendAsync("DeviceUpdated", new
+            {
+                deviceId,
+                status,
+                lastUpdate
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Lỗi gửi SignalR DeviceUpdated cho {DeviceId}", deviceId);
+        }
+    }
+
     public async Task NotifyOrderStatusChangedAsync(long orderId, string status, string? message = null, object? details = null)
     {
         try
         {
-            var vnTime = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7));
+            var nowUtc = _timeProvider.GetUtcNow();
+            var vnTime = nowUtc.ToOffset(TimeSpan.FromHours(7));
             await _hubContext.Clients.All.SendAsync("OrderStatusUpdated", new
             {
                 orderId,
@@ -136,12 +159,30 @@ public class ParkingNotificationService : IParkingNotificationService
                 message,
                 details,
                 time = vnTime.ToString("HH:mm:ss"),
-                updatedAt = DateTime.UtcNow
+                serverNow = nowUtc.UtcDateTime,
+                updatedAt = nowUtc.UtcDateTime
             });
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Lỗi gửi SignalR OrderStatusUpdated cho đơn {OrderId}", orderId);
+        }
+    }
+
+    public async Task NotifyGuidePathAsync(string slotId, IReadOnlyCollection<int> pixels)
+    {
+        try
+        {
+            await _hubContext.Clients.All.SendAsync("GuidePathUpdated", new
+            {
+                slotId,
+                path = pixels,
+                updatedAt = _timeProvider.GetUtcNow().UtcDateTime
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Lỗi gửi SignalR GuidePathUpdated cho {SlotId}", slotId);
         }
     }
 
@@ -155,5 +196,11 @@ public class ParkingNotificationService : IParkingNotificationService
         {
             _logger.LogWarning(ex, "Lỗi gửi SignalR SummaryUpdated");
         }
+    }
+
+    public async Task NotifyBoundaryUpdatedAsync(object boundary)
+    {
+        try { await _hubContext.Clients.All.SendAsync("BoundaryUpdated", boundary); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Lỗi gửi SignalR BoundaryUpdated"); }
     }
 }

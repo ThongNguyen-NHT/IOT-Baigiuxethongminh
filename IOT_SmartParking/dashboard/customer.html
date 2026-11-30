@@ -502,6 +502,19 @@
   </style>
 </head>
 <body>
+  <div id="offlineBanner" role="status" style="display:none;background:#fef3c7;color:#92400e;padding:10px 16px;text-align:center;font-weight:600">Đang offline — giao diện đã lưu; các thao tác đặt chỗ cần kết nối máy chủ.</div>
+  <!-- THANH THỜI GIAN HỆ THỐNG TOÀN CỤC (GROUP E) -->
+  <div style="background:#0f172a;color:#94a3b8;font-size:0.75rem;padding:6px 14px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:999;border-bottom:1px solid #1e293b;">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <span>🕒 Giờ server:</span>
+      <span id="globalSystemClock" style="color:#38bdf8;font-family:monospace;font-weight:700;">--:--:--</span>
+      <span id="globalTimeWarpBadge" style="background:#78350f;color:#fef08a;border:1px solid #ca8a04;padding:1px 6px;border-radius:99px;font-size:0.7rem;font-weight:600;display:none;">⚡ Đang tua</span>
+      <button id="globalBtnResetClock" onclick="resetSystemClock()" style="background:#334155;color:#e2e8f0;border:1px solid #475569;border-radius:4px;padding:1px 6px;font-size:0.7rem;cursor:pointer;display:none;">↺ Đặt lại</button>
+    </div>
+    <div id="globalDemoModeBadge" style="font-size:0.7rem;color:#94a3b8;">
+      Đang tải...
+    </div>
+  </div>
   <div class="mobile-container">
     <!-- Header -->
     <header class="customer-header">
@@ -513,6 +526,7 @@
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
         <div id="customerSignalRBadge" class="signalr-badge connected"><span class="signalr-dot"></span> Đã kết nối</div>
         <button onclick="syncCustomerData()" style="font-size: 0.75rem; padding: 4px 8px; border-radius: 6px; border: 1px solid #0284c7; background: #e0f2fe; color: #0369a1; font-weight:600; cursor: pointer;">🔄 Đồng bộ lại</button>
+        <a href="simulation.html" style="font-size:0.75rem">Mô phỏng 2D</a>
         <button onclick="switchCustomer()" style="font-size: 0.75rem; padding: 4px 8px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer;">Đổi user</button>
         <button onclick="logout()" style="font-size: 0.75rem; padding: 4px 8px; border-radius: 6px; border: 1px solid #fee2e2; background: #fff; color: #dc2626; cursor: pointer;">Thoát</button>
       </div>
@@ -563,6 +577,9 @@
         <div class="form-group">
           <label>Biển số xe của bạn</label>
           <input type="text" id="inputBienSo" class="form-control" placeholder="Ví dụ: 51H-999.88" value="51H-999.88">
+          <small style="color:#64748b">Chọn tối đa 3 ô; nhập biển số riêng cho từng xe bên dưới.</small>
+          <div id="selectedVehiclePlates" style="display:grid;gap:8px;margin-top:8px"></div>
+          <datalist id="savedPlates"></datalist>
         </div>
 
         <!-- Sơ đồ 40 ô đỗ xe -->
@@ -603,9 +620,9 @@
         </div>
         <div style="font-size:0.83rem;color:#334155;line-height:1.6;">
           <div style="margin-bottom:6px;">⏱️ <b>Hạn thanh toán:</b> 5 phút kể từ lúc giữ ô. Quá 5 phút đơn tự hủy (EXPIRED) và nhả ô.</div>
-          <div style="margin-bottom:6px;">🕒 <b>Khung giờ check-in:</b> Từ T-15 phút đến T+15 phút (T là giờ hẹn). Quá T+15 phút chuyển sang NO_SHOW.</div>
+          <div style="margin-bottom:6px;">🕒 <b>Check-in:</b> Được vào từ T−5 phút đến T+15 phút; quá hạn chuyển sang NO_SHOW. Thời lượng gói bắt đầu khi cảm biến xác nhận xe đã đỗ.</div>
           <div style="margin-bottom:6px;">🚫 <b>Chính sách không hoàn tiền:</b> Đơn bị NO_SHOW không được hoàn tiền để bảo đảm công bằng.</div>
-          <div style="margin-bottom:6px;">🚗 <b>Thời gian vào ô:</b> 10 phút sau khi qua barie cổng vào. Nếu kẹt xe nội bộ, bấm nút "Tôi đang kẹt xe" để gia hạn thêm 5 phút.</div>
+          <div style="margin-bottom:6px;">🚗 <b>Thời lượng đỗ:</b> Bắt đầu khi cảm biến xác nhận xe đã vào ô; không giới hạn thời gian di chuyển từ cổng tới ô.</div>
           <div>⚠️ <b>Quá hạn đỗ (OVERSTAY):</b> Gửi quá gói giờ đã mua bị tạm khóa barie cổng ra và thu phí phạt <b>200 VNĐ/phút</b> trước khi mở cổng.</div>
         </div>
       </div>
@@ -658,7 +675,7 @@
           </div>
 
           <button class="btn-primary" onclick="simulateBankTransfer()">
-            ✅ Tôi đã chuyển khoản (Mô phỏng thanh toán)
+            ✅ Thanh toán xong — hiện mã mở cổng
           </button>
         </div>
 
@@ -704,8 +721,27 @@
           <div class="bank-info-row"><span>Biển số xe:</span><strong id="ticketPlate">51H-999.88</strong></div>
           <div class="bank-info-row"><span>Vị trí đỗ xe:</span><strong id="ticketSlot" style="color: #1769e0; font-size: 1.1rem;">E7</strong></div>
           <div class="bank-info-row"><span>Giờ hẹn đến:</span><span id="ticketTimeT">--:--</span></div>
+          <div class="bank-info-row"><span>Khung giờ quét mở cổng:</span><strong id="ticketGateWindow" style="color:#047857;">--:--</strong></div>
           <div class="bank-info-row"><span>Thời lượng:</span><span id="ticketDuration">1 giờ</span></div>
           <div class="bank-info-row"><span>Hạn gửi đến:</span><span id="ticketEndTime">--:--</span></div>
+          <div id="ticketVehicleStatusRow" class="bank-info-row" style="display:none;"><span>Trạng thái xe:</span><strong id="ticketVehicleStatus">--</strong></div>
+          <div id="ticketRemainingRow" class="bank-info-row" style="display:none;"><span>Thời gian còn lại:</span><strong id="ticketRemainingTime" style="color:#1769e0;">--:--</strong></div>
+        </div>
+
+        <div id="overstayPaymentBox" style="display:none;background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:14px;margin:0 0 14px;">
+          <strong style="color:#9a3412;">Cần thanh toán phụ thu để xe được qua cổng ra</strong>
+          <div style="margin:8px 0;">Số tiền: <strong id="overstayFeeAmount" style="color:#b91c1c;"></strong></div>
+          <p id="overstayPayMessage" style="font-size:.86rem;color:#7c2d12;margin:6px 0 10px;">Quét mã thanh toán hoặc chọn trả tiền mặt tại cổng ra.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="showOverstayQrButton" class="btn-primary" style="width:auto;" onclick="showOverstayQr()">Quét mã QR thanh toán</button>
+            <button id="cashOverstayButton" class="btn-secondary" style="width:auto;" onclick="requestOverstayCash()">Thanh toán tiền mặt tại cổng ra</button>
+          </div>
+          <div id="overstayQrPanel" style="display:none;text-align:center;background:white;border-radius:10px;padding:12px;margin-top:12px;">
+            <div style="font-size:.82rem;color:#475569;margin-bottom:8px;">Mã thanh toán phụ thu · đơn <span id="overstayQrOrderId"></span></div>
+            <div id="overstayQrCanvas" style="display:flex;justify-content:center;"></div>
+            <div style="font-size:.75rem;color:#64748b;margin-top:8px;">QR Demo: sau khi mô phỏng chuyển khoản, bấm xác nhận bên dưới.</div>
+            <button id="simulateOverstayQrPaymentButton" class="btn-primary" style="width:auto;margin-top:10px;display:none;" onclick="simulateOverstayQrPayment()">Xác nhận đã thanh toán QR (Demo)</button>
+          </div>
         </div>
 
         <!-- Dẫn đường vào ô -->
@@ -739,6 +775,9 @@
       <div class="card">
         <div class="card-title">
           <span>Lịch sử đặt chỗ</span>
+          <select id="historyStatusFilter" class="form-control" style="width:auto" onchange="renderHistoryList(customerBookings)">
+            <option value="ALL">Tất cả trạng thái</option><option value="PARKED">Đang đỗ</option><option value="COMPLETED">Hoàn tất</option><option value="EXPIRED">Hết hạn</option><option value="NO_SHOW">Không đến</option><option value="CANCELLED">Đã hủy</option><option value="OVERSTAY">Quá giờ</option>
+          </select>
           <button onclick="loadMyBookings()" style="font-size: 0.78rem; border: none; background: transparent; color: #1769e0; cursor: pointer; font-weight: 600;">Làm mới ↻</button>
         </div>
         <div id="historyBookingList">
@@ -753,9 +792,9 @@
         </div>
         <div style="font-size:0.83rem;color:#334155;line-height:1.6;">
           <div style="margin-bottom:6px;">⏱️ <b>Hạn thanh toán:</b> 5 phút kể từ lúc giữ ô. Quá 5 phút đơn tự hủy (EXPIRED) và nhả ô.</div>
-          <div style="margin-bottom:6px;">🕒 <b>Khung giờ check-in:</b> Từ T-15 phút đến T+15 phút (T là giờ hẹn). Quá T+15 phút chuyển sang NO_SHOW.</div>
+          <div style="margin-bottom:6px;">🕒 <b>Check-in:</b> Được vào từ T−5 phút đến T+15 phút; quá hạn chuyển sang NO_SHOW. Thời lượng gói bắt đầu khi cảm biến xác nhận xe đã đỗ.</div>
           <div style="margin-bottom:6px;">🚫 <b>Chính sách không hoàn tiền:</b> Đơn bị NO_SHOW không được hoàn tiền để bảo đảm công bằng.</div>
-          <div style="margin-bottom:6px;">🚗 <b>Thời gian vào ô:</b> 10 phút sau khi qua barie cổng vào. Nếu kẹt xe nội bộ, bấm nút "Tôi đang kẹt xe" để gia hạn thêm 5 phút.</div>
+          <div style="margin-bottom:6px;">🚗 <b>Thời lượng đỗ:</b> Bắt đầu khi cảm biến xác nhận xe đã vào ô; không giới hạn thời gian di chuyển từ cổng tới ô.</div>
           <div>⚠️ <b>Quá hạn đỗ (OVERSTAY):</b> Gửi quá gói giờ đã mua bị tạm khóa barie cổng ra và thu phí phạt <b>200 VNĐ/phút</b> trước khi mở cổng.</div>
         </div>
       </div>
@@ -772,17 +811,116 @@
         navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW fail:', err));
       });
     }
+    function updateOfflineStatus() { document.getElementById('offlineBanner').style.display = navigator.onLine ? 'none' : 'block'; }
+    window.addEventListener('online', updateOfflineStatus);
+    window.addEventListener('offline', updateOfflineStatus);
+    updateOfflineStatus();
 
     // State ứng dụng
     let currentToken = localStorage.getItem('smartParkingToken');
     let currentUser = JSON.parse(localStorage.getItem('smartParkingUser') || '{"username":"customer01","role":"Customer"}');
-    let selectedSlotId = null;
+    let selectedSlotIds = new Set();
+    const vehiclePlates = {};
     let selectedDurationHours = 1;
     let selectedPrice = 20000;
     let currentActiveOrder = null;
+    let customerDemoMode = false;
+    let guideDisplayedOrderId = null;
+    let customerBookings = [];
     let timerInterval = null;
     let signalrConnection = null;
     let hasAlerted2Min = false;
+
+    // === CHUẨN HÓA MÚI GIỜ & ĐỒNG BỘ ĐỒNG HỒ SERVER ===
+    let serverTimeOffsetMs = 0; // serverNow - Date.now()
+    let serverTimeScale = 1.0;
+    let lastSyncLocalMs = Date.now();
+    let lastSyncServerMs = Date.now();
+
+    function parseDateUtc(dateInput) {
+      if (!dateInput) return null;
+      if (dateInput instanceof Date) return isNaN(dateInput.getTime()) ? null : dateInput;
+      let str = String(dateInput).trim();
+      if (!str) return null;
+      // Nếu chuỗi thời gian chưa có 'Z' hoặc offset múi giờ (+/-HH:mm)
+      if (!str.endsWith('Z') && !str.includes('+') && !/-\d\d:\d\d$/.test(str)) {
+        str += 'Z';
+      }
+      const d = new Date(str);
+      return isNaN(d.getTime()) ? null : d;
+    }
+
+    function syncServerTime(serverNowInput, timeScale = null) {
+      const serverDate = parseDateUtc(serverNowInput);
+      if (!serverDate) return;
+      const nowClient = Date.now();
+      serverTimeOffsetMs = serverDate.getTime() - nowClient;
+      lastSyncLocalMs = nowClient;
+      lastSyncServerMs = serverDate.getTime();
+      if (timeScale !== null && !isNaN(timeScale) && Number(timeScale) > 0) {
+        serverTimeScale = Number(timeScale);
+      }
+    }
+
+    function getCurrentServerTimeMs() {
+      const elapsedClient = Date.now() - lastSyncLocalMs;
+      return lastSyncServerMs + elapsedClient * serverTimeScale;
+    }
+
+    async function fetchServerTime() {
+      try {
+        const res = await fetch('/api/system/time');
+        if (res.ok) {
+          const data = await res.json();
+          syncServerTime(data.serverNow || data.serverNowUtc, data.timeScale);
+          customerDemoMode = data.demoMode === true;
+
+          const demoBadge = document.getElementById('globalDemoModeBadge');
+          const resetClockBtn = document.getElementById('globalBtnResetClock');
+          const warpBadge = document.getElementById('globalTimeWarpBadge');
+
+          if (demoBadge) {
+            demoBadge.innerHTML = data.demoMode
+              ? '<span style="color:#38bdf8;">● Chế độ Demo</span>'
+              : '<span style="color:#10b981;">● Chế độ Chuẩn</span>';
+          }
+          if (resetClockBtn) {
+            resetClockBtn.style.display = data.demoMode ? 'inline-block' : 'none';
+          }
+          if (warpBadge) {
+            if (data.timeScale && data.timeScale !== 1.0) {
+              warpBadge.textContent = `⚡ Tua x${data.timeScale}`;
+              warpBadge.style.display = 'inline-block';
+            } else if (data.offsetMinutes && Math.abs(data.offsetMinutes) > 0.5) {
+              warpBadge.textContent = `⚡ Lệch ${Math.round(data.offsetMinutes)}p`;
+              warpBadge.style.display = 'inline-block';
+            } else {
+              warpBadge.style.display = 'none';
+            }
+          }
+        }
+      } catch (e) { }
+    }
+    setInterval(fetchServerTime, 30000);
+
+    async function resetSystemClock() {
+      try {
+        await fetch('/api/demo/reset-clock', { method: 'POST' });
+        await fetchServerTime();
+        showToast('Đã đặt lại đồng hồ hệ thống!');
+      } catch (e) {
+        showToast('Lỗi đặt lại đồng hồ: ' + e.message);
+      }
+    }
+
+    function updateGlobalClock() {
+      const currentServerMs = getCurrentServerTimeMs();
+      const now = new Date(currentServerMs);
+      const timeStr = now.toLocaleTimeString('vi-VN');
+      const globalClockEl = document.getElementById('globalSystemClock');
+      if (globalClockEl) globalClockEl.textContent = timeStr;
+    }
+    setInterval(updateGlobalClock, 1000);
 
     function syncCustomerData() {
       loadSlotsForTargetTime();
@@ -820,12 +958,18 @@
       // Thiết lập giờ hẹn mặc định: Giờ hiện tại làm tròn 5 phút kế tiếp
       initDefaultDateTime();
 
+      // Đồng bộ thời gian hệ thống ban đầu
+      await fetchServerTime();
+
       // Kết nối SignalR Realtime
       initSignalR();
 
       // Tải sơ đồ ô và danh sách vé
       await loadSlotsForTargetTime();
       await loadMyBookings();
+      setInterval(() => {
+        if (currentActiveOrder?.trangThai === 'PAID' && currentActiveOrder.daMoCong !== true) loadMyBookings();
+      }, 5000);
     });
 
     function showToast(msg) {
@@ -855,7 +999,7 @@
       loadSlotsForTargetTime();
     }
 
-    function switchTab(tab) {
+    function switchTab(tab, options = {}) {
       document.getElementById('tabBtnNew').classList.toggle('active', tab === 'new');
       document.getElementById('tabBtnActive').classList.toggle('active', tab === 'active');
       document.getElementById('tabBtnHistory').classList.toggle('active', tab === 'history');
@@ -865,7 +1009,7 @@
       document.getElementById('sectionHistory').style.display = tab === 'history' ? 'block' : 'none';
 
       if (tab === 'new') loadSlotsForTargetTime();
-      if (tab === 'active' || tab === 'history') loadMyBookings();
+      if (options.refresh !== false && (tab === 'active' || tab === 'history')) loadMyBookings();
     }
 
     function switchCustomer() {
@@ -877,8 +1021,9 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: nextUser, password: pass })
       })
-      .then(res => res.json())
-      .then(data => {
+      .then(async res => {
+        const data = await res.json();
+        if (!res.ok || !data.accessToken) throw new Error(data.message || 'Đăng nhập thất bại. Kiểm tra lại seed tài khoản và mật khẩu.');
         localStorage.setItem('smartParkingToken', data.accessToken);
         localStorage.setItem('smartParkingUser', JSON.stringify({ username: data.username, role: data.role }));
         currentToken = data.accessToken;
@@ -945,16 +1090,18 @@
           else statusClass = 'booked';
 
           node.classList.add(statusClass);
-          if (selectedSlotId === s.maViTri) node.classList.add('selected');
+          if (s.trangThai !== 'FREE') node.title = s.trangThai === 'MAINTENANCE' ? 'Ô đang bảo trì' : `Ô không thể chọn: ${getVietnameseStatus(s.trangThai)}`;
+          if (selectedSlotIds.has(s.maViTri)) node.classList.add('selected');
 
           node.innerHTML = `<span>${s.maViTri}</span>`;
 
           if (s.trangThai === 'FREE') {
             node.onclick = () => {
-              selectedSlotId = s.maViTri;
-              document.querySelectorAll('.slot-node').forEach(el => el.classList.remove('selected'));
-              node.classList.add('selected');
-              document.getElementById('txtSelectedSlot').textContent = `Ô ${s.maViTri} (${r === 'E' ? 'Cảm biến thật hàng E' : 'Ô ảo'})`;
+              if (selectedSlotIds.has(s.maViTri)) selectedSlotIds.delete(s.maViTri);
+              else if (selectedSlotIds.size >= 3) return showToast('Mỗi đơn hỗ trợ tối đa 3 xe.');
+              else selectedSlotIds.add(s.maViTri);
+              node.classList.toggle('selected', selectedSlotIds.has(s.maViTri));
+              renderSelectedVehiclePlates();
             };
           } else if (s.trangThai === 'BOOKED_FUTURE') {
             node.style.cursor = 'not-allowed';
@@ -971,16 +1118,40 @@
       });
     }
 
+    function renderSelectedVehiclePlates() {
+      document.querySelectorAll('[data-slot-plate]').forEach(input => { vehiclePlates[input.dataset.slotPlate] = input.value; });
+      const slots = [...selectedSlotIds];
+      document.getElementById('txtSelectedSlot').textContent = slots.length ? slots.map(id => `Ô ${id}`).join(', ') : 'Chưa chọn';
+      const host = document.getElementById('selectedVehiclePlates');
+      const savedPlates = JSON.parse(localStorage.getItem('smartParkingPlates') || '[]');
+      const datalist = document.getElementById('savedPlates');
+      datalist.replaceChildren(...savedPlates.map(plate => { const option = document.createElement('option'); option.value = plate; return option; }));
+      host.replaceChildren(...slots.map((id, index) => {
+        const label = document.createElement('label');
+        label.style.cssText = 'font-size:.82rem;color:#334155';
+        label.append(`${id} — biển số xe ${index + 1}`);
+        const input = document.createElement('input');
+        input.className = 'form-control';
+        input.dataset.slotPlate = id;
+        input.setAttribute('list', 'savedPlates');
+        input.maxLength = 20;
+        input.placeholder = 'Ví dụ: 51H-999.88';
+        input.value = vehiclePlates[id] || (index === 0 ? document.getElementById('inputBienSo').value : '');
+        label.appendChild(input);
+        return label;
+      }));
+    }
+
     // Đặt chỗ
     async function submitCreateBooking() {
-      if (!selectedSlotId) {
-        showToast('Vui lòng chọn 1 ô đỗ còn trống trên sơ đồ!');
+      if (!selectedSlotIds.size) {
+        showToast('Vui lòng chọn ít nhất một ô đỗ còn trống trên sơ đồ!');
         return;
       }
       const henT = document.getElementById('inputHenT').value;
-      const bienSo = document.getElementById('inputBienSo').value.trim();
-      if (!bienSo) {
-        showToast('Vui lòng nhập biển số xe!');
+      const vehicles = [...selectedSlotIds].map(id => ({ maViTri: id, bienSo: document.querySelector(`[data-slot-plate="${id}"]`)?.value.trim() || '' }));
+      if (vehicles.some(v => !v.bienSo)) {
+        showToast('Vui lòng nhập biển số cho từng xe đã chọn!');
         return;
       }
 
@@ -993,7 +1164,7 @@
           thoiGianHenT: new Date(henT).toISOString(),
           goiThoiLuongGio: selectedDurationHours,
           loaiKhach: 'DAT_TRUOC',
-          danhSachViTri: [{ maViTri: selectedSlotId, bienSo: bienSo }]
+          danhSachViTri: vehicles
         };
 
         const res = await fetch('/api/bookings', {
@@ -1005,19 +1176,33 @@
           body: JSON.stringify(payload)
         });
 
-        if (!res.ok) {
-          const err = await res.json();
-          throw new Error(err.message || 'Lỗi đặt chỗ');
+        const responseText = await res.text();
+        let data = null;
+        if (responseText.trim()) {
+          try { data = JSON.parse(responseText); }
+          catch {
+            if (!res.ok) throw new Error(`API đặt chỗ trả HTTP ${res.status} nhưng phản hồi không phải JSON.`);
+            throw new Error('API đặt chỗ phản hồi không đúng định dạng. Hãy đồng bộ lại đơn trước khi thử đặt lần nữa.');
+          }
         }
-
-        const data = await res.json();
+        if (!res.ok) {
+          const message = data?.message || (res.status === 404
+            ? 'Không tìm thấy API đặt chỗ. Hãy khởi động lại backend và tải mới trang.'
+            : `Đặt chỗ bị từ chối (HTTP ${res.status}).`);
+          throw new Error(message);
+        }
+        if (!data) throw new Error(`API đặt chỗ trả HTTP ${res.status} nhưng không có dữ liệu đơn hàng.`);
         showToast('Giữ chỗ thành công! Vui lòng thanh toán.');
-        selectedSlotId = null;
+        vehicles.forEach(v => {
+          const saved = JSON.parse(localStorage.getItem('smartParkingPlates') || '[]');
+          if (!saved.includes(v.bienSo)) localStorage.setItem('smartParkingPlates', JSON.stringify([...saved, v.bienSo]));
+        });
+        selectedSlotIds.clear();
+        renderSelectedVehiclePlates();
         document.getElementById('txtSelectedSlot').textContent = 'Chưa chọn';
 
         await loadMyBookings();
         switchTab('active');
-        displayActiveOrder(data);
       } catch (err) {
         showToast('Thất bại: ' + err.message);
       } finally {
@@ -1032,8 +1217,9 @@
         const res = await fetch('/api/bookings/my-bookings', {
           headers: { 'Authorization': 'Bearer ' + currentToken }
         });
-        if (!res.ok) return;
+        if (!res.ok) return null;
         const list = await res.json();
+        customerBookings = list;
 
         // Render lịch sử
         renderHistoryList(list);
@@ -1043,7 +1229,13 @@
         document.getElementById('activeCount').textContent = activeOrders.length;
 
         if (activeOrders.length > 0) {
-          currentActiveOrder = activeOrders[0];
+          // API trả đơn mới nhất trước; ưu tiên vé của xe đã vào/đang đỗ để
+          // tạo thêm vé không làm đồng hồ của lượt gửi xe hiện tại bị nhảy.
+          const priority = { PARKED: 0, ENTERED: 1, PAID: 2, PENDING_PAYMENT: 3 };
+          currentActiveOrder = [...activeOrders].sort((a, b) =>
+            (priority[a.trangThai] ?? 4) - (priority[b.trangThai] ?? 4) ||
+            (Date.parse(a.thoiGianVaoCong || a.thoiGianHenT || 0) - Date.parse(b.thoiGianVaoCong || b.thoiGianHenT || 0))
+          )[0];
           displayActiveOrder(currentActiveOrder);
           document.getElementById('emptyActiveTicket').style.display = 'none';
         } else {
@@ -1053,8 +1245,10 @@
           document.getElementById('timerCard').style.display = 'none';
           document.getElementById('emptyActiveTicket').style.display = 'block';
         }
+        return list;
       } catch (err) {
         console.error(err);
+        return null;
       }
     }
 
@@ -1062,6 +1256,15 @@
     function displayActiveOrder(order) {
       currentActiveOrder = order;
       clearInterval(timerInterval);
+      if (guideDisplayedOrderId !== order.maDon) {
+        guideDisplayedOrderId = order.maDon;
+        document.getElementById('guideRouteMapBox').style.display = 'none';
+        document.getElementById('guideMiniMap').replaceChildren();
+      }
+
+      if (order.serverNow) {
+        syncServerTime(order.serverNow);
+      }
 
       const status = order.trangThai;
       const timerCard = document.getElementById('timerCard');
@@ -1082,7 +1285,7 @@
         document.getElementById('timerDesc').textContent = 'Vui lòng thanh toán để xác nhận giữ ô trước khi hết hạn.';
         document.getElementById('jamActionBox').style.display = 'none';
 
-        startCountdown(new Date(order.hanThanhToan));
+        startCountdown(order.hanThanhToan);
 
         // Thông tin chuyển khoản
         const totalVnd = order.tongTien.toLocaleString('vi-VN') + ' đ';
@@ -1100,6 +1303,10 @@
         timerCard.style.display = 'block';
 
         const badge = document.getElementById('ticketStatusBadge');
+        if (status === 'PAID') {
+          document.getElementById('guideRouteMapBox').style.display = 'none';
+          document.getElementById('guideMiniMap').replaceChildren();
+        }
         badge.className = 'status-badge status-' + status;
         badge.textContent = status;
 
@@ -1112,8 +1319,37 @@
         document.getElementById('ticketPlate').textContent = plate;
         document.getElementById('ticketSlot').textContent = slot;
         document.getElementById('ticketTimeT').textContent = formatTime(order.thoiGianHenT);
+        const gateStart = parseDateUtc(order.thoiGianHenT);
+        const gateEnd = parseDateUtc(order.hanCheckIn) || (gateStart ? new Date(gateStart.getTime() + 15 * 60000) : null);
+        if (gateStart) gateStart.setMinutes(gateStart.getMinutes() - 5);
+        document.getElementById('ticketGateWindow').textContent = gateStart && gateEnd
+          ? `${formatTime(gateStart)} – ${formatTime(gateEnd)}`
+          : '--:--';
         document.getElementById('ticketDuration').textContent = order.goiThoiLuongGio + ' giờ';
         document.getElementById('ticketEndTime').textContent = formatTime(order.thoiGianKetThucDuKien);
+        const isParked = status === 'PARKED';
+        const overstayPaymentBox = document.getElementById('overstayPaymentBox');
+        const hasExitFee = isParked && Number(order.tienPhat || 0) > 0;
+        overstayPaymentBox.style.display = hasExitFee ? 'block' : 'none';
+        if (hasExitFee) {
+          document.getElementById('overstayFeeAmount').textContent = Number(order.tienPhat).toLocaleString('vi-VN') + ' VNĐ';
+          document.getElementById('overstayQrOrderId').textContent = '#' + order.maDon;
+          document.getElementById('overstayPayMessage').textContent = order.daYeuCauTienMatTaiCong
+            ? 'Đã báo nhân viên: khách sẽ thanh toán tiền mặt tại cổng ra.'
+            : 'Quét QR để thanh toán phụ thu hoặc chọn trả tiền mặt tại cổng ra.';
+          document.getElementById('cashOverstayButton').disabled = order.daYeuCauTienMatTaiCong;
+          document.getElementById('cashOverstayButton').textContent = order.daYeuCauTienMatTaiCong
+            ? 'Đã chọn tiền mặt tại cổng ra' : 'Thanh toán tiền mặt tại cổng ra';
+          document.getElementById('simulateOverstayQrPaymentButton').style.display = customerDemoMode ? 'inline-block' : 'none';
+        }
+        document.getElementById('ticketVehicleStatusRow').style.display = isParked ? 'flex' : 'none';
+        document.getElementById('ticketRemainingRow').style.display = isParked ? 'flex' : 'none';
+        if (isParked) {
+          const isMisparked = order.trangThaiXe === 'DO_LECH';
+          const vehicleStatus = document.getElementById('ticketVehicleStatus');
+          vehicleStatus.textContent = isMisparked ? 'Đỗ lệch — cần kiểm tra và đỗ lại' : 'Đã đỗ đúng vị trí';
+          vehicleStatus.style.color = isMisparked ? '#dc2626' : '#15803d';
+        }
 
         // Render QR Code EntryCode
         renderEntryQr(entryCode);
@@ -1121,13 +1357,14 @@
         // Cập nhật trạng thái nút Dẫn đường (Chỉ bật khi xe đã vào cổng ENTERED)
         const btnGuide = document.getElementById('btnGuide');
         const guideHint = document.getElementById('guideHintText');
-        if (status === 'PAID') {
+        const gateWasOpened = status === 'ENTERED' || status === 'PARKED' || order.daMoCong === true;
+        if (!gateWasOpened) {
           btnGuide.disabled = true;
           btnGuide.style.opacity = '0.45';
           btnGuide.style.cursor = 'not-allowed';
           btnGuide.style.background = '#64748b';
           btnGuide.style.boxShadow = 'none';
-          guideHint.textContent = 'ℹ️ Dải LED dẫn đường chỉ kích hoạt sau khi xe đã quét mã qua cổng vào (ENTERED).';
+          guideHint.textContent = 'ℹ️ Dải LED sẽ bật sau khi hệ thống xác thực QR mở cổng thành công.';
         } else {
           btnGuide.disabled = false;
           btnGuide.style.opacity = '1';
@@ -1142,43 +1379,57 @@
           document.getElementById('timerLabel').textContent = 'ĐỒNG HỒ 2: HẠN CHECK-IN (T+15 PHÚT)';
           document.getElementById('timerDesc').textContent = 'Vui lòng đến cổng bãi xe và quét mã trước hạn này để không bị NO_SHOW.';
           document.getElementById('jamActionBox').style.display = 'none';
-          startCountdown(new Date(order.hanCheckIn));
+          startCountdown(order.hanCheckIn);
         } else if (status === 'ENTERED') {
-          document.getElementById('timerLabel').textContent = 'ĐỒNG HỒ 3: THỜI GIAN ĐI VÀO Ô (10 PHÚT)';
-          document.getElementById('timerDesc').textContent = 'Xe đã qua cổng! Vui lòng di chuyển vào ô đỗ theo dải đèn chỉ dẫn.';
-          document.getElementById('jamActionBox').style.display = 'block';
-          startCountdown(new Date(order.hanDoVaoO));
+          document.getElementById('timerLabel').textContent = 'ĐANG DI CHUYỂN TỚI Ô ĐỖ';
+          document.getElementById('timerDesc').textContent = 'Thời lượng gói bắt đầu khi cảm biến xác nhận xe đã đỗ. Không giới hạn thời gian đi từ cổng tới ô.';
+          document.getElementById('jamActionBox').style.display = 'none';
+          document.getElementById('timerCount').textContent = 'CHỜ ĐỖ';
         } else if (status === 'PARKED') {
           document.getElementById('timerLabel').textContent = 'THỜI GIAN ĐỖ CÒN LẠI';
           document.getElementById('timerDesc').textContent = 'Xe đang đỗ an toàn trong ô. Chú ý giờ trả ô để tránh phí phạt quá giờ.';
           document.getElementById('jamActionBox').style.display = 'none';
-          startCountdown(new Date(order.thoiGianKetThucDuKien));
+          startCountdown(order.thoiGianKetThucDuKien);
         }
       }
     }
 
-    // Đếm ngược đồng hồ
-    function startCountdown(targetDate) {
+    // Đếm ngược đồng hồ hạn theo giờ server và TimeScale
+    function startCountdown(targetDateInput) {
       clearInterval(timerInterval);
       hasAlerted2Min = false;
+
+      const el = document.getElementById('timerCount');
+      const ticketRemaining = document.getElementById('ticketRemainingTime');
+      const targetDate = parseDateUtc(targetDateInput);
+
+      if (!targetDate) {
+        el.textContent = '--:--';
+        if (ticketRemaining) ticketRemaining.textContent = '--:--';
+        el.style.color = '#94a3b8';
+        return;
+      }
+
       updateTimer();
       timerInterval = setInterval(updateTimer, 1000);
 
       function updateTimer() {
-        const now = new Date();
-        const diff = targetDate - now;
-        const el = document.getElementById('timerCount');
+        const currentServerMs = getCurrentServerTimeMs();
+        const diff = targetDate.getTime() - currentServerMs;
 
         if (diff <= 0) {
-          el.textContent = '00:00';
+          el.textContent = 'Đã hết hạn';
+          if (ticketRemaining) ticketRemaining.textContent = 'Đã hết hạn';
           el.style.color = '#ef4444';
           clearInterval(timerInterval);
           return;
         }
 
-        const mins = Math.floor(diff / 60000);
-        const secs = Math.floor((diff % 60000) / 1000);
+        const totalSecs = Math.floor(diff / 1000);
+        const mins = Math.floor(totalSecs / 60);
+        const secs = totalSecs % 60;
         el.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        if (ticketRemaining) ticketRemaining.textContent = el.textContent;
         el.style.color = mins < 2 ? '#ef4444' : '#38bdf8';
 
         // Cảnh báo toast khi còn dưới 2 phút
@@ -1189,11 +1440,97 @@
       }
     }
 
-    function switchPayTab(method) {
+    async function switchPayTab(method) {
       document.getElementById('payTabBank').classList.toggle('active', method === 'bank');
       document.getElementById('payTabCash').classList.toggle('active', method === 'cash');
       document.getElementById('payContentBank').style.display = method === 'bank' ? 'block' : 'none';
       document.getElementById('payContentCash').style.display = method === 'cash' ? 'block' : 'none';
+      if (method !== 'cash' || !currentActiveOrder || currentActiveOrder.trangThai !== 'PENDING_PAYMENT') return;
+      try {
+        const res = await fetch('/api/payment/cash/request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + currentToken },
+          body: JSON.stringify({ maDon: currentActiveOrder.maDon })
+        });
+        const responseText = await res.text();
+        let result = {};
+        if (responseText.trim()) {
+          try { result = JSON.parse(responseText); }
+          catch { result = { message: responseText.trim().slice(0, 240) }; }
+        }
+        if (!res.ok) {
+          const message = result.message || (res.status === 404
+            ? 'API chưa có endpoint báo thanh toán tại quầy. Hãy dừng và chạy lại backend rồi tải mới trang.'
+            : `Máy chủ từ chối yêu cầu (HTTP ${res.status}).`);
+          throw new Error(message);
+        }
+        showToast('Đã báo nhân viên. Hãy đưa mã đơn #' + currentActiveOrder.maDon + ' tại quầy để nhận CashCode.');
+      } catch (e) {
+        showToast('Lỗi chọn thanh toán tại quầy: ' + e.message);
+      }
+    }
+
+    function showOverstayQr() {
+      if (!currentActiveOrder || Number(currentActiveOrder.tienPhat || 0) <= 0) return;
+      if (!customerDemoMode) {
+        showToast('QR phụ thu đang dùng luồng mô phỏng. Vui lòng chọn tiền mặt tại cổng ra.');
+        return;
+      }
+      const panel = document.getElementById('overstayQrPanel');
+      panel.style.display = 'block';
+      renderFakeBankQr(Number(currentActiveOrder.tienPhat), `OVR${currentActiveOrder.maDon}`,
+        'overstayQrCanvas');
+    }
+
+    async function requestOverstayCash() {
+      if (!currentActiveOrder) return;
+      try {
+        const response = await fetch('/api/payment/overstay/cash-request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + currentToken },
+          body: JSON.stringify({ maDon: currentActiveOrder.maDon })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || 'Không ghi nhận được yêu cầu tiền mặt.');
+        showToast(data.message || 'Đã báo nhân viên thu tiền mặt tại cổng ra.');
+        await loadMyBookings();
+      } catch (error) { showToast(error.message); }
+    }
+
+    async function simulateOverstayQrPayment() {
+      if (!currentActiveOrder || !customerDemoMode) return;
+      try {
+        const response = await fetch('/api/demo/gate/out/overstay/confirm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + currentToken },
+          body: JSON.stringify({ orderId: currentActiveOrder.maDon })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || 'Thanh toán QR mô phỏng thất bại.');
+        showToast('Đã xác nhận thanh toán phụ thu. Cổng ra được mở.');
+        await loadMyBookings();
+        switchTab('active', { refresh: false });
+      } catch (error) { showToast(error.message); }
+    }
+
+    async function showPaidTicket(paymentResult) {
+      const paidOrder = paymentResult?.booking;
+      const bookings = await loadMyBookings();
+      const refreshedOrder = bookings?.find(order => Number(order.maDon) === Number(paidOrder?.maDon));
+      const ticketOrder = (paidOrder?.entryCodes?.length ? paidOrder : refreshedOrder) || paidOrder;
+
+      switchTab('active', { refresh: false });
+      if (ticketOrder) displayActiveOrder(ticketOrder);
+
+      if (!ticketOrder?.entryCodes?.length || !ticketOrder.entryCodes[0]?.maEntryCode) {
+        showToast('Đã thanh toán nhưng chưa nhận được mã cổng. Hãy bấm Đồng bộ lại hoặc liên hệ nhân viên.');
+        return;
+      }
+
+      showToast('Thanh toán thành công! Đây là QR/EntryCode để mở cổng.');
+      requestAnimationFrame(() => {
+        document.getElementById('qrcodeCanvas').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
     }
 
     // Mô phỏng chuyển khoản thành công
@@ -1208,8 +1545,7 @@
           const err = await res.json();
           throw new Error(err.message || 'Lỗi thanh toán demo');
         }
-        showToast('Thanh toán thành công! Vé đỗ xe đã sẵn sàng.');
-        await loadMyBookings();
+        await showPaidTicket(await res.json());
       } catch (e) {
         showToast('Lỗi: ' + e.message);
       }
@@ -1234,7 +1570,7 @@
           },
           body: JSON.stringify({
             maDon: currentActiveOrder.maDon,
-            cashCode: code
+            maCashCode: cleanCode
           })
         });
 
@@ -1243,8 +1579,7 @@
           throw new Error(err.message || 'Quy đổi CashCode thất bại');
         }
 
-        showToast('Kích hoạt vé đỗ xe bằng tiền mặt thành công!');
-        await loadMyBookings();
+        await showPaidTicket(await res.json());
       } catch (e) {
         showToast('Lỗi: ' + e.message);
       }
@@ -1298,11 +1633,16 @@
       if (!slot) return;
 
       try {
-        const res = await fetch(`/api/gate/guide-path/${slot}`, {
+        const res = await fetch(`/api/gate/guide-path/${encodeURIComponent(slot)}?orderId=${encodeURIComponent(currentActiveOrder.maDon)}`, {
           headers: { 'Authorization': 'Bearer ' + currentToken }
         });
-        if (!res.ok) throw new Error('Không thể lấy đường đi');
-        const guideData = await res.json();
+        const responseText = await res.text();
+        let guideData = {};
+        if (responseText.trim()) {
+          try { guideData = JSON.parse(responseText); }
+          catch { throw new Error(`API dẫn đường trả HTTP ${res.status} với phản hồi không hợp lệ.`); }
+        }
+        if (!res.ok) throw new Error(guideData.message || `Không thể bật dải đèn (HTTP ${res.status}).`);
 
         showToast(`Đã bật dải đèn LED dẫn đường tới ô ${slot}!`);
         renderGuideMiniMap(slot, guideData.path || []);
@@ -1341,7 +1681,9 @@
     // Render danh sách lịch sử
     function renderHistoryList(list) {
       const container = document.getElementById('historyBookingList');
-      if (!list || list.length === 0) {
+      const filter = document.getElementById('historyStatusFilter')?.value || 'ALL';
+      list = (list || []).filter(item => filter === 'ALL' || item.trangThai === filter);
+      if (list.length === 0) {
         container.innerHTML = '<p style="text-align: center; color: #64748b; padding: 20px;">Chưa có đơn hàng nào.</p>';
         return;
       }
@@ -1378,6 +1720,10 @@
       const el = document.getElementById('qrcodeCanvas');
       el.innerHTML = '';
       if (!text || text === '---') return;
+      if (typeof QRCode === 'undefined') {
+        el.textContent = 'Không tải được bộ tạo QR. Dùng mã EntryCode hiển thị phía trên.';
+        return;
+      }
       new QRCode(el, {
         text: text,
         width: 150,
@@ -1388,8 +1734,8 @@
       });
     }
 
-    function renderFakeBankQr(amount, content) {
-      const el = document.getElementById('bankQrCanvas');
+    function renderFakeBankQr(amount, content, targetId = 'bankQrCanvas') {
+      const el = document.getElementById(targetId);
       el.innerHTML = '';
       const qrPayload = `VIETQR|VCB|9999888866|${amount}|${content}`;
       new QRCode(el, {
@@ -1403,7 +1749,8 @@
 
     function formatTime(isoStr) {
       if (!isoStr) return '--:--';
-      const d = new Date(isoStr);
+      const d = parseDateUtc(isoStr);
+      if (!d) return '--:--';
       return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} ${d.getDate()}/${d.getMonth()+1}`;
     }
 
@@ -1436,6 +1783,7 @@
         console.log("SignalR đã kết nối lại:", connectionId);
         updateSignalRBadge('connected');
         // Tự động tải lại sơ đồ ô và vé của tôi từ API
+        fetchServerTime();
         loadSlotsForTargetTime();
         loadMyBookings();
       });
@@ -1445,6 +1793,12 @@
         updateSignalRBadge('disconnected');
       });
 
+      signalrConnection.on('TimeUpdated', (timeDto) => {
+        if (timeDto && (timeDto.utc || timeDto.serverNow)) {
+          syncServerTime(timeDto.utc || timeDto.serverNow, timeDto.timeScale);
+        }
+      });
+
       signalrConnection.on('BookingStatusChanged', (orderId, newStatus) => {
         showToast(`🔔 Đơn hàng #${orderId} chuyển sang: ${getVietnameseStatus(newStatus)}`);
         loadMyBookings();
@@ -1452,14 +1806,29 @@
       });
 
       signalrConnection.on('OrderStatusUpdated', (data) => {
+        if (data && data.serverNow) {
+          syncServerTime(data.serverNow);
+        }
         const st = data.status || data.trangThai || 'CẬP NHẬT';
         showToast(`🔔 Đơn hàng #${data.orderId || data.maDon} chuyển sang: ${getVietnameseStatus(st)}`);
         loadMyBookings();
         loadSlotsForTargetTime();
       });
 
+      signalrConnection.on('SlotUpdated', (slot) => {
+        if (slot && slot.serverNow) {
+          syncServerTime(slot.serverNow);
+        }
+        loadSlotsForTargetTime();
+      });
+
       signalrConnection.on('SlotStatusChanged', () => {
         loadSlotsForTargetTime();
+      });
+
+      signalrConnection.on('SlotsReload', () => {
+        loadSlotsForTargetTime();
+        loadMyBookings();
       });
 
       signalrConnection.on('SlotsReloadRequired', () => {

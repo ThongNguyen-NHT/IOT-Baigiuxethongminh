@@ -3,119 +3,201 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Đăng nhập | Smart Parking IoT</title>
-  <link rel="stylesheet" href="style.css?v=20261121-1">
+  <title>Đăng nhập & Đăng ký | Smart Parking IoT</title>
+  <link rel="stylesheet" href="style.css?v=20261123-1">
   <style>
+    /* TOP SYSTEM BAR */
+    .system-time-bar {
+      background: #0f172a;
+      color: #94a3b8;
+      font-size: 0.8rem;
+      padding: 6px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #1e293b;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .system-time-bar .time-display {
+      color: #38bdf8;
+      font-family: monospace;
+      font-weight: 700;
+      font-size: 0.9rem;
+    }
+    .time-warning-badge {
+      background: #78350f;
+      color: #fef08a;
+      border: 1px solid #ca8a04;
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      margin-left: 8px;
+      display: none;
+    }
+    .btn-reset-clock {
+      background: #334155;
+      color: #e2e8f0;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 0.75rem;
+      cursor: pointer;
+      margin-left: 8px;
+      display: none;
+    }
+    .btn-reset-clock:hover { background: #475569; color: #ffffff; }
+
     .login-container {
       max-width: 960px;
-      margin: 40px auto;
+      margin: 24px auto 40px auto;
       padding: 0 20px;
     }
     .hero-banner {
       text-align: center;
-      margin-bottom: 32px;
+      margin-bottom: 24px;
     }
     .hero-banner h1 {
-      font-size: 2.2rem;
+      font-size: 2rem;
       color: #102238;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
     .hero-banner p {
       color: #637187;
-      font-size: 1.05rem;
+      font-size: 1rem;
+      margin: 0;
     }
-    .quick-access-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 16px;
-      margin-bottom: 30px;
-    }
-    .quick-btn-card {
-      background: #ffffff;
-      border: 1px solid #dde5ef;
-      border-radius: 14px;
-      padding: 20px;
-      text-align: left;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      box-shadow: 0 4px 12px rgba(18, 32, 54, 0.04);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-    }
-    .quick-btn-card:hover {
-      transform: translateY(-3px);
-      box-shadow: 0 8px 24px rgba(23, 105, 224, 0.15);
-      border-color: #1769e0;
-    }
-    .role-badge {
-      display: inline-block;
-      font-size: 0.75rem;
-      font-weight: 700;
-      padding: 4px 10px;
-      border-radius: 99px;
-      margin-bottom: 12px;
-      width: fit-content;
-    }
-    .role-admin { background: #fee2e2; color: #dc2626; }
-    .role-staff { background: #fef3c7; color: #d97706; }
-    .role-customer { background: #e0f2fe; color: #0284c7; }
     .demo-hero-card {
       background: linear-gradient(135deg, #1e3a8a, #2563eb);
       color: white;
       border-radius: 16px;
-      padding: 24px;
-      margin-bottom: 30px;
-      display: flex;
+      padding: 20px 24px;
+      margin-bottom: 24px;
+      display: none; /* Chỉ hiện khi DemoMode=true */
       align-items: center;
       justify-content: space-between;
       gap: 20px;
       box-shadow: 0 10px 25px rgba(37, 99, 235, 0.25);
     }
-    .demo-hero-card h2 { margin: 0 0 6px 0; color: #ffffff; font-size: 1.4rem; }
-    .demo-hero-card p { margin: 0; color: #bfdbfe; font-size: 0.95rem; }
+    .demo-hero-card h2 { margin: 0 0 6px 0; color: #ffffff; font-size: 1.25rem; }
+    .demo-hero-card p { margin: 0; color: #bfdbfe; font-size: 0.9rem; }
     .btn-demo-glow {
       background: #ffffff;
       color: #1e3a8a;
       font-weight: 700;
-      padding: 12px 24px;
-      border-radius: 10px;
+      padding: 10px 20px;
+      border-radius: 8px;
       border: none;
-      font-size: 1rem;
+      font-size: 0.95rem;
       white-space: nowrap;
+      cursor: pointer;
       transition: all 0.2s ease;
     }
     .btn-demo-glow:hover {
       background: #f8fafc;
-      transform: scale(1.04);
-      box-shadow: 0 4px 15px rgba(255, 255, 255, 0.4);
+      transform: scale(1.03);
     }
-    .manual-login-card {
+
+    .quick-access-section {
+      display: none; /* Chỉ hiện khi DemoMode=true */
+      margin-bottom: 28px;
+    }
+    .quick-access-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+    }
+    .quick-btn-card {
+      background: #ffffff;
+      border: 1px solid #dde5ef;
+      border-radius: 12px;
+      padding: 16px;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      box-shadow: 0 2px 8px rgba(18, 32, 54, 0.04);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .quick-btn-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(23, 105, 224, 0.12);
+      border-color: #1769e0;
+    }
+    .role-badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 99px;
+      margin-bottom: 8px;
+      width: fit-content;
+    }
+    .role-admin { background: #fee2e2; color: #dc2626; }
+    .role-staff { background: #fef3c7; color: #d97706; }
+    .role-customer { background: #e0f2fe; color: #0284c7; }
+
+    /* AUTH TABS CARD */
+    .auth-card {
       background: #ffffff;
       border: 1px solid #dde5ef;
       border-radius: 16px;
-      padding: 28px;
-      max-width: 440px;
+      max-width: 460px;
       margin: 0 auto;
-      box-shadow: 0 4px 16px rgba(18, 32, 54, 0.05);
+      box-shadow: 0 4px 20px rgba(18, 32, 54, 0.06);
+      overflow: hidden;
+    }
+    .auth-tabs {
+      display: flex;
+      border-bottom: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+    .auth-tab-btn {
+      flex: 1;
+      padding: 14px;
+      border: none;
+      background: none;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #64748b;
+      cursor: pointer;
+      transition: all 0.2s;
+      border-bottom: 2px solid transparent;
+    }
+    .auth-tab-btn.active {
+      color: #1769e0;
+      background: #ffffff;
+      border-bottom-color: #1769e0;
+    }
+    .auth-card-body {
+      padding: 24px;
     }
     .form-group {
-      margin-bottom: 16px;
+      margin-bottom: 14px;
       text-align: left;
     }
     .form-group label {
       display: block;
-      margin-bottom: 6px;
-      font-size: 0.88rem;
+      margin-bottom: 5px;
+      font-size: 0.85rem;
       font-weight: 600;
       color: #334155;
     }
     .form-group input {
       width: 100%;
-      padding: 10px 14px;
+      box-sizing: border-box;
+      padding: 10px 12px;
       border: 1px solid #cbd5e1;
       border-radius: 8px;
-      font-size: 0.95rem;
+      font-size: 0.92rem;
+    }
+    .form-group input:focus {
+      outline: none;
+      border-color: #1769e0;
+      box-shadow: 0 0 0 3px rgba(23, 105, 224, 0.15);
     }
     .btn-submit {
       width: 100%;
@@ -125,117 +207,510 @@
       border: none;
       border-radius: 8px;
       font-weight: 700;
-      font-size: 1rem;
+      font-size: 0.95rem;
+      cursor: pointer;
       transition: background 0.2s;
     }
-    .btn-submit:hover {
-      background: #1554be;
-    }
-    .login-error {
-      color: #dc2626;
-      background: #fef2f2;
-      border: 1px solid #fee2e2;
-      padding: 10px;
+    .btn-submit:hover { background: #1554be; }
+    .btn-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .auth-msg {
+      padding: 10px 14px;
       border-radius: 8px;
-      font-size: 0.88rem;
-      margin-top: 12px;
+      font-size: 0.85rem;
+      margin-top: 14px;
       display: none;
     }
+    .auth-msg.error {
+      background: #fef2f2;
+      border: 1px solid #fee2e2;
+      color: #dc2626;
+    }
+    .auth-msg.success {
+      background: #f0fdf4;
+      border: 1px solid #dcfce7;
+      color: #166534;
+    }
+
+    /* CURRENT USER ACTIVE BAR */
+    #currentUserCard {
+      display: none;
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-radius: 12px;
+      padding: 14px 18px;
+      max-width: 460px;
+      margin: 0 auto 20px auto;
+      text-align: left;
+    }
+
     .footer-note {
       text-align: center;
       margin-top: 36px;
       color: #94a3b8;
-      font-size: 0.85rem;
+      font-size: 0.82rem;
     }
   </style>
 </head>
-<body style="background: #f8fafc;">
+<body style="background: #f8fafc; margin: 0;">
+
+  <!-- THANH THỜI GIAN HỆ THỐNG TOÀN CỤC (GROUP E) -->
+  <div class="system-time-bar">
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <span>🕒 Giờ hệ thống (UTC+7):</span>
+      <span class="time-display" id="systemClock">--:--:--</span>
+      <span class="time-warning-badge" id="timeWarpBadge">⚡ Đang tua thời gian</span>
+      <button class="btn-reset-clock" id="btnResetClock" onclick="resetSystemClock()">↺ Đặt lại đồng hồ thật</button>
+    </div>
+    <div id="demoModeIndicator" style="font-size: 0.75rem; color: #94a3b8;">
+      Đang kiểm tra chế độ...
+    </div>
+  </div>
+
   <div class="login-container">
     <div class="hero-banner">
-      <div style="display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 16px; background: #1769e0; color: white; font-size: 2rem; font-weight: 800; margin-bottom: 12px;">P</div>
-      <h1>Hệ thống Bãi đỗ xe Thông minh</h1>
-      <p>Mô phỏng IoT Smart Parking - Đồ án Tốt nghiệp / Cuối kỳ 2026</p>
+      <div style="display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 14px; background: #1769e0; color: white; font-size: 1.8rem; font-weight: 800; margin-bottom: 10px;">P</div>
+      <h1>Hệ Thống Bãi Đỗ Xe Thông Minh</h1>
+      <p>Nền tảng quản lý bãi đỗ xe IoT kết nối thời gian thực & đặt chỗ trực tuyến</p>
     </div>
 
-    <!-- Bảng điều khiển Demo Nhanh -->
-    <div class="demo-hero-card">
+    <!-- THẺ NGƯỜI DÙNG HIỆN TẠI NẾU ĐÃ CÓ TOKEN -->
+    <div id="currentUserCard">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <div style="font-size: 0.8rem; color: #166534; font-weight: 600;">BẠN ĐANG ĐĂNG NHẬP VỚI:</div>
+          <strong id="activeUsername" style="font-size: 1.05rem; color: #14532d;">---</strong>
+          <span id="activeRoleBadge" class="role-badge" style="margin-left: 6px;">---</span>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button onclick="goToActiveApp()" style="background: #16a34a; color: white; border: none; padding: 6px 12px; border-radius: 6px; font-weight: 600; font-size: 0.85rem; cursor: pointer;">
+            Vào ứng dụng →
+          </button>
+          <button onclick="changePasswordNow()" style="background:#dbeafe;color:#1d4ed8;border:none;padding:6px 10px;border-radius:6px;font-size:.85rem;cursor:pointer;">Đổi mật khẩu</button>
+          <button onclick="logoutNow()" style="background: #e2e8f0; color: #475569; border: none; padding: 6px 10px; border-radius: 6px; font-size: 0.85rem; cursor: pointer;">
+            Đăng xuất
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- BẢNG ĐIỀU KHIỂN DEMO (Chỉ hiện khi DemoMode = true) -->
+    <div class="demo-hero-card" id="demoHeroCard">
       <div>
-        <h2>🚀 Bảng Điều Khiển DEMO (Không cần đăng nhập)</h2>
-        <p>Mô phỏng trực quan sơ đồ 40 ô, tua thời gian, đỗ xe vào/ra, mất điện LWT, quét cổng và kiểm thử toàn bộ nghiệp vụ.</p>
+        <h2>🚀 Bảng Điều Khiển DEMO</h2>
+        <p>Kiểm thử kịch bản, tua thời gian và mô phỏng sự cố bãi đỗ xe.</p>
       </div>
       <button class="btn-demo-glow" onclick="window.location.href='demo.html'">Mở Bảng DEMO →</button>
+      <a class="btn-demo-glow" href="simulation.html" style="text-decoration:none">Mô phỏng 2D →</a>
     </div>
 
-    <h3 style="margin-bottom: 14px; color: #1e293b; font-size: 1.1rem;">⚡ Chọn nhanh tài khoản để kiểm tra giao diện:</h3>
-    
-    <div class="quick-access-grid">
-      <!-- Admin -->
-      <div class="quick-btn-card" onclick="quickLogin('admin', 'Admin@123', 'admin.html')">
-        <div>
-          <span class="role-badge role-admin">Quản trị viên (Admin)</span>
-          <strong style="display: block; font-size: 1.05rem; color: #0f172a;">admin</strong>
-          <span style="color: #64748b; font-size: 0.85rem;">Sơ đồ 40 ô realtime, điều khiển barie, nhật ký & thống kê</span>
+    <!-- CHỌN NHANH TÀI KHOẢN (Chỉ hiện khi DemoMode = true) -->
+    <div class="quick-access-section" id="quickAccessSection">
+      <h3 style="margin-bottom: 12px; color: #1e293b; font-size: 1rem; display: flex; align-items: center; gap: 6px;">
+        <span>⚡ Đăng nhập nhanh mô phỏng</span>
+        <span style="font-size: 0.75rem; background: #e2e8f0; color: #475569; padding: 2px 8px; border-radius: 99px;">DemoMode</span>
+      </h3>
+      
+      <div class="quick-access-grid">
+        <!-- Admin -->
+        <div class="quick-btn-card" onclick="quickLogin('admin', 'Admin@123', 'admin.html')">
+          <div>
+            <span class="role-badge role-admin">Quản trị viên</span>
+            <strong style="display: block; font-size: 1rem; color: #0f172a;">admin</strong>
+            <span style="color: #64748b; font-size: 0.8rem;">Quản lý tài khoản, barie, 6 board, cảnh báo & nhật ký</span>
+          </div>
+          <div style="margin-top: 12px; color: #dc2626; font-size: 0.8rem; font-weight: 600;">Vào Quản trị →</div>
         </div>
-        <div style="margin-top: 16px; color: #dc2626; font-size: 0.85rem; font-weight: 600;">Vào Quản trị →</div>
-      </div>
 
-      <!-- Staff -->
-      <div class="quick-btn-card" onclick="quickLogin('staff01', 'Staff@123', 'staff.html')">
-        <div>
-          <span class="role-badge role-staff">Nhân viên trực bãi</span>
-          <strong style="display: block; font-size: 1.05rem; color: #0f172a;">staff01</strong>
-          <span style="color: #64748b; font-size: 0.85rem;">Thu tiền mặt, sinh CashCode, mở khóa mã, xử lý quá giờ</span>
+        <!-- Staff -->
+        <div class="quick-btn-card" onclick="quickLogin('staff01', 'Staff@123', 'staff.html')">
+          <div>
+            <span class="role-badge role-staff">Nhân viên trực</span>
+            <strong style="display: block; font-size: 1rem; color: #0f172a;">staff01</strong>
+            <span style="color: #64748b; font-size: 0.8rem;">Thu tiền mặt, cấp CashCode, mở khóa mã, xử lý quá giờ</span>
+          </div>
+          <div style="margin-top: 12px; color: #d97706; font-size: 0.8rem; font-weight: 600;">Vào Trực bãi →</div>
         </div>
-        <div style="margin-top: 16px; color: #d97706; font-size: 0.85rem; font-weight: 600;">Vào Nhân viên →</div>
-      </div>
 
-      <!-- Customer 01 -->
-      <div class="quick-btn-card" onclick="quickLogin('customer01', 'Customer@123', 'customer.html')">
-        <div>
-          <span class="role-badge role-customer">Khách hàng 01</span>
-          <strong style="display: block; font-size: 1.05rem; color: #0f172a;">customer01</strong>
-          <span style="color: #64748b; font-size: 0.85rem;">App PWA, đặt chỗ, chọn ô, thanh toán QR/tiền mặt, dẫn đường</span>
+        <!-- Customer 01 -->
+        <div class="quick-btn-card" onclick="quickLogin('customer01', 'Customer@123', 'customer.html')">
+          <div>
+            <span class="role-badge role-customer">Khách hàng 01</span>
+            <strong style="display: block; font-size: 1rem; color: #0f172a;">customer01</strong>
+            <span style="color: #64748b; font-size: 0.8rem;">PWA, đặt chỗ, chọn ô, thanh toán QR, vé điện tử</span>
+          </div>
+          <div style="margin-top: 12px; color: #0284c7; font-size: 0.8rem; font-weight: 600;">Vào App Khách 1 →</div>
         </div>
-        <div style="margin-top: 16px; color: #0284c7; font-size: 0.85rem; font-weight: 600;">Vào Khách hàng 1 →</div>
-      </div>
 
-      <!-- Customer 02 -->
-      <div class="quick-btn-card" onclick="quickLogin('customer02', 'Customer02@123', 'customer.html')">
-        <div>
-          <span class="role-badge role-customer">Khách hàng 02 (Test chéo)</span>
-          <strong style="display: block; font-size: 1.05rem; color: #0f172a;">customer02</strong>
-          <span style="color: #64748b; font-size: 0.85rem;">Kiểm tra phân quyền sở hữu đơn, chống hủy/đọc nhầm đơn</span>
+        <!-- Customer 02 -->
+        <div class="quick-btn-card" onclick="quickLogin('customer02', 'Customer02@123', 'customer.html')">
+          <div>
+            <span class="role-badge role-customer">Khách hàng 02</span>
+            <strong style="display: block; font-size: 1rem; color: #0f172a;">customer02</strong>
+            <span style="color: #64748b; font-size: 0.8rem;">Kiểm thử tranh chấp đơn & bảo mật chéo</span>
+          </div>
+          <div style="margin-top: 12px; color: #0284c7; font-size: 0.8rem; font-weight: 600;">Vào App Khách 2 →</div>
         </div>
-        <div style="margin-top: 16px; color: #0284c7; font-size: 0.85rem; font-weight: 600;">Vào Khách hàng 2 →</div>
       </div>
     </div>
 
-    <!-- Đăng nhập thủ công -->
-    <div class="manual-login-card">
-      <h3 style="margin-top: 0; margin-bottom: 16px; text-align: center; color: #1e293b;">Đăng nhập thủ công</h3>
-      <form id="loginForm" onsubmit="handleManualLogin(event)">
-        <div class="form-group">
-          <label for="username">Tên đăng nhập</label>
-          <input type="text" id="username" required placeholder="admin, staff01, customer01..." value="admin">
-        </div>
-        <div class="form-group">
-          <label for="password">Mật khẩu</label>
-          <input type="password" id="password" required placeholder="••••••••" value="Admin@123">
-        </div>
-        <button type="submit" class="btn-submit" id="btnLogin">Đăng nhập</button>
-        <div id="loginError" class="login-error"></div>
-      </form>
+    <!-- KHUNG ĐĂNG NHẬP / ĐĂNG KÝ THẬT -->
+    <div class="auth-card">
+      <div class="auth-tabs">
+        <button id="tabLoginBtn" class="auth-tab-btn active" onclick="switchAuthTab('login')">Đăng Nhập</button>
+        <button id="tabRegisterBtn" class="auth-tab-btn" onclick="switchAuthTab('register')">Đăng Ký Khách Mới</button>
+      </div>
+
+      <div class="auth-card-body">
+        <!-- FORM ĐĂNG NHẬP -->
+        <form id="loginForm" onsubmit="handleManualLogin(event)">
+          <div class="form-group">
+            <label for="username">Tên đăng nhập</label>
+            <input type="text" id="username" required placeholder="admin, staff01, hoặc tên của bạn..." autocomplete="username">
+          </div>
+          <div class="form-group">
+            <label for="password">Mật khẩu</label>
+            <input type="password" id="password" required placeholder="••••••••" autocomplete="current-password">
+          </div>
+          <button type="submit" class="btn-submit" id="btnLogin">Đăng Nhập</button>
+          <div id="loginMsg" class="auth-msg error"></div>
+        </form>
+
+        <!-- FORM ĐĂNG KÝ (KHÁCH DÙNG THẬT) -->
+        <form id="registerForm" style="display: none;" onsubmit="handleRegister(event)">
+          <div class="form-group">
+            <label for="regUsername">Tên đăng nhập <span style="color:#ef4444;">*</span></label>
+            <input type="text" id="regUsername" required minlength="3" maxlength="50" placeholder="Từ 3 ký tự (chữ hoặc số)..." autocomplete="username">
+          </div>
+          <div class="form-group">
+            <label for="regFullName">Họ và tên <span style="color:#ef4444;">*</span></label>
+            <input type="text" id="regFullName" required maxlength="100" placeholder="Ví dụ: Nguyễn Văn A..." autocomplete="name">
+          </div>
+          <div class="form-group">
+            <label for="regPhone">Số điện thoại <span style="color:#ef4444;">*</span></label>
+            <input type="tel" id="regPhone" required maxlength="15" placeholder="Ví dụ: 0912345678..." autocomplete="tel">
+          </div>
+          <div class="form-group">
+            <label for="regEmail">Email (tùy chọn)</label>
+            <input type="email" id="regEmail" maxlength="100" placeholder="email@example.com..." autocomplete="email">
+          </div>
+          <div class="form-group">
+            <label for="regPassword">Mật khẩu <span style="color:#ef4444;">*</span></label>
+            <input type="password" id="regPassword" required minlength="6" placeholder="Tối thiểu 6 ký tự..." autocomplete="new-password">
+          </div>
+          <div class="form-group">
+            <label for="regConfirmPassword">Nhập lại mật khẩu <span style="color:#ef4444;">*</span></label>
+            <input type="password" id="regConfirmPassword" required minlength="6" placeholder="Khớp với mật khẩu trên..." autocomplete="new-password">
+          </div>
+          <button type="submit" class="btn-submit" id="btnRegister" style="background:#16a34a;">Đăng Ký Tài Khoản</button>
+          <div id="registerMsg" class="auth-msg"></div>
+        </form>
+      </div>
     </div>
 
     <div class="footer-note">
-      Backend Web API đang phục vụ tại <code>http://localhost:5137</code> | Đã tích hợp SignalR Realtime
+      Hệ thống Bãi Đỗ Xe Thông Minh IoT Smart Parking &copy; 2026.
     </div>
   </div>
 
   <script>
+    // === CHUẨN HÓA MÚI GIỜ & ĐỒNG BỘ ĐỒNG HỒ SERVER (GROUP E) ===
+    let serverTimeOffsetMs = 0;
+    let serverTimeScale = 1.0;
+    let lastSyncLocalMs = Date.now();
+    let lastSyncServerMs = Date.now();
+    let isDemoModeActive = false;
+
+    function parseDateUtc(dateInput) {
+      if (!dateInput) return null;
+      if (dateInput instanceof Date) return isNaN(dateInput.getTime()) ? null : dateInput;
+      let str = String(dateInput).trim();
+      if (!str) return null;
+      if (!str.endsWith('Z') && !str.includes('+') && !/-\d\d:\d\d$/.test(str)) {
+        str += 'Z';
+      }
+      const d = new Date(str);
+      return isNaN(d.getTime()) ? null : d;
+    }
+
+    function syncServerTime(serverNowInput, timeScale = null) {
+      const serverDate = parseDateUtc(serverNowInput);
+      if (!serverDate) return;
+      const nowClient = Date.now();
+      serverTimeOffsetMs = serverDate.getTime() - nowClient;
+      lastSyncLocalMs = nowClient;
+      lastSyncServerMs = serverDate.getTime();
+      if (timeScale !== null && !isNaN(timeScale) && Number(timeScale) > 0) {
+        serverTimeScale = Number(timeScale);
+      }
+    }
+
+    function getCurrentServerTimeMs() {
+      const elapsedClient = Date.now() - lastSyncLocalMs;
+      return lastSyncServerMs + elapsedClient * serverTimeScale;
+    }
+
+    async function fetchSystemTimeAndConfig() {
+      try {
+        const res = await fetch('/api/system/time');
+        if (res.ok) {
+          const data = await res.json();
+          syncServerTime(data.serverNow || data.serverNowUtc, data.timeScale);
+          isDemoModeActive = Boolean(data.demoMode);
+
+          // Cập nhật hiển thị chế độ
+          const demoIndicator = document.getElementById('demoModeIndicator');
+          const quickSection = document.getElementById('quickAccessSection');
+          const demoHero = document.getElementById('demoHeroCard');
+          const resetClockBtn = document.getElementById('btnResetClock');
+          const warpBadge = document.getElementById('timeWarpBadge');
+
+          if (isDemoModeActive) {
+            demoIndicator.innerHTML = '<span style="color:#38bdf8;">● Chế độ Demo (Mô phỏng)</span>';
+            quickSection.style.display = 'block';
+            demoHero.style.display = 'flex';
+            resetClockBtn.style.display = 'inline-block';
+          } else {
+            demoIndicator.innerHTML = '<span style="color:#10b981;">● Chế độ Vận hành Chuẩn (Production)</span>';
+            quickSection.style.display = 'none';
+            demoHero.style.display = 'none';
+            resetClockBtn.style.display = 'none';
+          }
+
+          // Cảnh báo tua thời gian
+          if (data.timeScale && data.timeScale !== 1.0) {
+            warpBadge.textContent = `⚡ Đang tua x${data.timeScale}`;
+            warpBadge.style.display = 'inline-block';
+          } else if (data.offsetMinutes && Math.abs(data.offsetMinutes) > 0.5) {
+            warpBadge.textContent = `⚡ Lệch ${Math.round(data.offsetMinutes)}p`;
+            warpBadge.style.display = 'inline-block';
+          } else {
+            warpBadge.style.display = 'none';
+          }
+        }
+      } catch (e) {
+        document.getElementById('demoModeIndicator').textContent = 'Mất kết nối server';
+      }
+    }
+
+    function updateClockUi() {
+      const currentMs = getCurrentServerTimeMs();
+      const d = new Date(currentMs);
+      document.getElementById('systemClock').textContent = d.toLocaleTimeString('vi-VN');
+    }
+    setInterval(updateClockUi, 1000);
+    setInterval(fetchSystemTimeAndConfig, 30000);
+
+    async function resetSystemClock() {
+      try {
+        await fetch('/api/demo/reset-clock', { method: 'POST' });
+        await fetchSystemTimeAndConfig();
+      } catch (e) {
+        alert('Lỗi đặt lại đồng hồ: ' + e.message);
+      }
+    }
+
+    // === QUẢN LÝ TAB ĐĂNG NHẬP / ĐĂNG KÝ ===
+    function switchAuthTab(tab) {
+      const loginForm = document.getElementById('loginForm');
+      const regForm = document.getElementById('registerForm');
+      const tabLogin = document.getElementById('tabLoginBtn');
+      const tabReg = document.getElementById('tabRegisterBtn');
+
+      if (tab === 'login') {
+        loginForm.style.display = 'block';
+        regForm.style.display = 'none';
+        tabLogin.classList.add('active');
+        tabReg.classList.remove('active');
+      } else {
+        loginForm.style.display = 'none';
+        regForm.style.display = 'block';
+        tabLogin.classList.remove('active');
+        tabReg.classList.add('active');
+      }
+    }
+
+    // === KIỂM TRA ĐĂNG NHẬP HIỆN TẠI ===
+    function checkCurrentSession() {
+      const token = localStorage.getItem('smartParkingToken');
+      const userStr = localStorage.getItem('smartParkingUser');
+      const card = document.getElementById('currentUserCard');
+
+      if (token && userStr) {
+        try {
+          const user = JSON.parse(userStr);
+          document.getElementById('activeUsername').textContent = user.username || user.tenDangNhap || 'Người dùng';
+          const roleBadge = document.getElementById('activeRoleBadge');
+          const role = user.role || user.vaiTro || 'Customer';
+          roleBadge.textContent = role;
+          roleBadge.className = 'role-badge ' + (role === 'Admin' ? 'role-admin' : role === 'Staff' ? 'role-staff' : 'role-customer');
+          card.style.display = 'block';
+        } catch (e) {
+          card.style.display = 'none';
+        }
+      } else {
+        card.style.display = 'none';
+      }
+    }
+
+    function goToActiveApp() {
+      const userStr = localStorage.getItem('smartParkingUser');
+      if (!userStr) return;
+      const user = JSON.parse(userStr);
+      const role = user.role || user.vaiTro || 'Customer';
+      if (role === 'Admin') window.location.href = 'admin.html';
+      else if (role === 'Staff') window.location.href = 'staff.html';
+      else window.location.href = 'customer.html';
+    }
+
+    function logoutNow() {
+      localStorage.clear();
+      checkCurrentSession();
+      alert('Đã đăng xuất thành công.');
+    }
+
+    async function changePasswordNow() {
+      const oldPassword = prompt('Nhập mật khẩu hiện tại:');
+      if (oldPassword === null) return;
+      const newPassword = prompt('Nhập mật khẩu mới (ít nhất 6 ký tự):');
+      if (newPassword === null) return;
+      if (newPassword.length < 6) return alert('Mật khẩu mới cần ít nhất 6 ký tự.');
+      try {
+        const response = await fetch('/api/auth/change-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localStorage.getItem('smartParkingToken') || ''}` },
+          body: JSON.stringify({ matKhauCu: oldPassword, matKhauMoi: newPassword })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || 'Không thể đổi mật khẩu.');
+        alert(data.message || 'Đổi mật khẩu thành công.');
+      } catch (error) {
+        alert(error.message || 'Không thể kết nối máy chủ.');
+      }
+    }
+
+    // === XỬ LÝ ĐĂNG KÝ TÀI KHOẢN KHÁCH THẬT ===
+    async function handleRegister(e) {
+      e.preventDefault();
+      const u = document.getElementById('regUsername').value.trim();
+      const fn = document.getElementById('regFullName').value.trim();
+      const phone = document.getElementById('regPhone').value.trim();
+      const email = document.getElementById('regEmail').value.trim();
+      const p = document.getElementById('regPassword').value;
+      const cp = document.getElementById('regConfirmPassword').value;
+      const msgBox = document.getElementById('registerMsg');
+      const btn = document.getElementById('btnRegister');
+
+      msgBox.style.display = 'none';
+      msgBox.className = 'auth-msg';
+
+      if (p !== cp) {
+        msgBox.textContent = 'Mật khẩu xác nhận không khớp!';
+        msgBox.classList.add('error');
+        msgBox.style.display = 'block';
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Đang đăng ký...';
+
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tenDangNhap: u,
+            matKhau: p,
+            hoTen: fn,
+            soDienThoai: phone,
+            email: email || null
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          msgBox.textContent = data.message || 'Đăng ký thất bại. Vui lòng kiểm tra lại thông tin.';
+          msgBox.classList.add('error');
+          msgBox.style.display = 'block';
+          return;
+        }
+
+        // Đăng ký thành công -> lưu token & chuyển ngay sang customer.html
+        msgBox.textContent = 'Đăng ký thành công! Đang chuyển hướng vào ứng dụng...';
+        msgBox.classList.add('success');
+        msgBox.style.display = 'block';
+
+        localStorage.setItem('smartParkingToken', data.accessToken);
+        localStorage.setItem('smartParkingUser', JSON.stringify({
+          username: data.username || data.user.tenDangNhap,
+          role: data.role || data.user.vaiTro || 'Customer',
+          fullName: data.hoTen || data.user.hoTen
+        }));
+
+        setTimeout(() => {
+          window.location.href = 'customer.html';
+        }, 800);
+
+      } catch (err) {
+        msgBox.textContent = 'Lỗi kết nối máy chủ: ' + err.message;
+        msgBox.classList.add('error');
+        msgBox.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Đăng Ký Tài Khoản';
+      }
+    }
+
+    // === XỬ LÝ ĐĂNG NHẬP THỦ CÔNG ===
+    async function handleManualLogin(e) {
+      e.preventDefault();
+      const u = document.getElementById('username').value.trim();
+      const p = document.getElementById('password').value;
+      const errBox = document.getElementById('loginMsg');
+      const btn = document.getElementById('btnLogin');
+
+      errBox.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Đang xử lý...';
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: u, password: p })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          errBox.textContent = data.message || 'Tên đăng nhập hoặc mật khẩu không chính xác.';
+          errBox.style.display = 'block';
+          return;
+        }
+
+        localStorage.setItem('smartParkingToken', data.accessToken);
+        const role = data.role || (data.user && data.user.vaiTro) || 'Customer';
+        localStorage.setItem('smartParkingUser', JSON.stringify({
+          username: data.username || (data.user && data.user.tenDangNhap),
+          role: role,
+          fullName: data.hoTen || (data.user && data.user.hoTen)
+        }));
+
+        if (role === 'Admin') window.location.href = 'admin.html';
+        else if (role === 'Staff') window.location.href = 'staff.html';
+        else window.location.href = 'customer.html';
+
+      } catch (err) {
+        errBox.textContent = 'Không thể kết nối đến máy chủ: ' + err.message;
+        errBox.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Đăng Nhập';
+      }
+    }
+
+    // === ĐĂNG NHẬP NHANH DEMO ===
     async function quickLogin(username, password, redirectUrl) {
       const btn = event.currentTarget;
-      const originalText = btn.innerHTML;
       btn.style.opacity = '0.6';
       btn.style.pointerEvents = 'none';
 
@@ -255,8 +730,9 @@
         const data = await res.json();
         localStorage.setItem('smartParkingToken', data.accessToken);
         localStorage.setItem('smartParkingUser', JSON.stringify({
-          username: data.username,
-          role: data.role
+          username: data.username || (data.user && data.user.tenDangNhap),
+          role: data.role || (data.user && data.user.vaiTro),
+          fullName: data.hoTen || (data.user && data.user.hoTen)
         }));
 
         window.location.href = redirectUrl;
@@ -268,49 +744,9 @@
       }
     }
 
-    async function handleManualLogin(e) {
-      e.preventDefault();
-      const u = document.getElementById('username').value.trim();
-      const p = document.getElementById('password').value;
-      const errBox = document.getElementById('loginError');
-      const btn = document.getElementById('btnLogin');
-
-      errBox.style.display = 'none';
-      btn.disabled = true;
-      btn.textContent = 'Đang xử lý...';
-
-      try {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: u, password: p })
-        });
-
-        if (!res.ok) {
-          const err = await res.json();
-          errBox.textContent = err.message || 'Tên đăng nhập hoặc mật khẩu không chính xác.';
-          errBox.style.display = 'block';
-          return;
-        }
-
-        const data = await res.json();
-        localStorage.setItem('smartParkingToken', data.accessToken);
-        localStorage.setItem('smartParkingUser', JSON.stringify({
-          username: data.username,
-          role: data.role
-        }));
-
-        if (data.role === 'Admin') window.location.href = 'admin.html';
-        else if (data.role === 'Staff') window.location.href = 'staff.html';
-        else window.location.href = 'customer.html';
-      } catch (err) {
-        errBox.textContent = 'Không thể kết nối đến máy chủ: ' + err.message;
-        errBox.style.display = 'block';
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Đăng nhập';
-      }
-    }
+    // Khởi động
+    checkCurrentSession();
+    fetchSystemTimeAndConfig();
   </script>
 </body>
 </html>

@@ -28,7 +28,7 @@
 5. **Kiểm thử liên hoàn 12 kịch bản**:
    - Chạy 12 kịch bản demo liên tiếp **3 vòng lặp (36 lượt kịch bản) mà không cần reset dữ liệu giữa chừng**. Tỷ lệ đạt: **100% (Passed)**.
 6. **Bảng đối chiếu 16 tình huống nghiệp vụ và Unit Test tự động**:
-   - Bổ sung 6 test mới (`Test27` đến `Test32`), nâng tổng số test lên **32 tests**.
+   - Bổ sung các test mới (`Test27` đến `Test34`), nâng tổng số test lên **34 tests**.
 
 | STT | Tình huống nghiệp vụ | Hiện tượng / Rủi ro nếu không xử lý | Tên Unit Test tự động (test/) | Kịch bản Demo tương ứng |
 |:---:|:---|:---|:---|:---:|
@@ -53,7 +53,7 @@
 - **`dotnet build backend/SmartParking.Api.csproj`**:
   `Build succeeded. 0 Warning(s), 0 Error(s). Time Elapsed 00:00:03.92`
 - **`dotnet test test/SmartParking.Tests/SmartParking.Tests.csproj`**:
-  `Passed! - Failed: 0, Passed: 32, Skipped: 0, Total: 32, Duration: 5 s`
+  `Passed! - Failed: 0, Passed: 34, Skipped: 0, Total: 34, Duration: 2 s`
 - **`pio run` (Toàn bộ 6 environments)**:
   - `env:gate`: SUCCESS (00:00:31.281)
   - `env:row_e`: SUCCESS (00:00:28.315)
@@ -148,9 +148,11 @@
 2. **Kiểm tra Biên dịch Backend**:
    - `dotnet build backend/SmartParking.Api.csproj`: **Build succeeded (0 warning, 0 error)**.
 3. **Kiểm tra Unit Test Suite**:
-   - `dotnet test test/SmartParking.Tests/SmartParking.Tests.csproj`: **32/32 tests PASSED (0 failed, thời gian 2 giây)**.
+   - `dotnet test test/SmartParking.Tests/SmartParking.Tests.csproj`: **34/34 tests PASSED (0 failed, thời gian 2 giây)**.
+   - Bổ sung `Test33_TichHopSqlServerThat_HandleSlotState_TatCaCuLyVaGiaTriLoi_KhongLoi547` (chạy trên SQL Server thật `QL_BAIGIUXE_IOT_TEST`).
+   - Bổ sung `Test34_DeviceStatus_ThietBiLa_RetainedOfflineKhoiDong_OnlineRoiOffline`.
 4. **Kiểm tra Biên dịch Firmware PlatformIO**:
-   - `pio run` cho cả 6 môi trường vi điều khiển: **6 succeeded in 00:00:40 (gate, row_e, row_a, row_b, row_c, row_d)**.
+   - `pio run` cho cả 6 môi trường vi điều khiển: **6 succeeded in 00:00:52 (gate, row_e, row_a, row_b, row_c, row_d)**.
 5. **Kiểm tra liên hoàn 12 kịch bản nghiệp vụ (3 vòng lặp liên tiếp không reset)**:
    - Test `Test32_Chay12KichBanLienTiep3Lan_KhongReset_ThanhCong100PhanTram`: **Thành công 100% (Passed)**.
 6. **Cập nhật nhị phân Wokwi**:
@@ -164,16 +166,25 @@
 | **Thêm mới** | `docs/bao-cao/02-kien-truc.md` | Sơ đồ khối 3 tầng Mermaid, hợp đồng topic, ERD 13 bảng |
 | **Thêm mới** | `docs/bao-cao/03-thach-thuc-giai-phap.md` | 14+ tình huống nghiệp vụ, hậu quả, giải pháp và test |
 | **Thêm mới** | `docs/bao-cao/04-kich-ban-demo.md` | Kịch bản bảo vệ 10 phút và kế hoạch dự phòng 3 cấp |
-| **Thêm mới** | `docs/bao-cao/05-huong-dan-chay.md` | Hướng dẫn cài đặt từ đầu và xử lý 6 sự cố |
+| **Thêm mới** | `docs/bao-cao/05-huong-dan-chay.md` | Hướng dẫn cài đặt từ đầu, xử lý sự cố, lệnh `clear-retained` |
 | **Thêm mới** | `docs/bao-cao/06-cau-hoi-thuong-gap.md` | 20 câu hỏi phản biện thường gặp của giảng viên |
 | **Thêm mới** | `PROJECT_STRUCTURE.md` | Cây thư mục dự án toàn diện, chi tiết từng module |
 | **Thêm mới** | `backend/Controllers/DevicesController.cs` | API `/api/devices` trả về danh sách và trạng thái 6 board |
 | **Thêm mới** | `tools/clean_retained_mqtt.py` | Công cụ Python dọn dẹp tin retained rác trên HiveMQ |
+| **Chỉnh sửa** | `tools/SmartParking.Simulator/Program.cs` | Thêm lệnh `clear-retained` xóa sạch mọi tin retained dưới prefix |
+| **Chỉnh sửa** | `backend/Models/ViTriDoXe.cs` | Thêm `ValidStatuses` và hàm `IsValidStatus()` xác thực 9 trạng thái |
+| **Chỉnh sửa** | `backend/Data/SmartParkingDbContext.cs` | Thêm hook kiểm tra tính hợp lệ của `TrangThai` trước mọi lần lưu DB |
+| **Chỉnh sửa** | `backend/Configuration/ParkingPolicySettings.cs` | Thêm tham số `DeviceGraceSec` (mặc định 30s) cho LWT khởi động |
+| **Chỉnh sửa** | `backend/Services/MqttBackgroundService.cs` | Fix lỗi 547 (không ghi PARTIAL vào DB, bọc try/catch log 1 dòng), lọc thiết bị lạ theo `ThietBi`, loại bỏ hardcode hàng E, xử lý tin retained OFFLINE lúc khởi động với grace period, fix lỗi subscribe lặp 2 lần |
+| **Chỉnh sửa** | `test/SmartParking.Tests/ParkingPhase2bTests.cs` | Cập nhật `Test22`, `Test23`, `Test31`; thêm `Test33` (test tích hợp DB thật), `Test34` |
+| **Chỉnh sửa** | `backend/Models/ThietBi.cs` | Thêm trường `LaThietBiAo` (bool) đánh dấu thiết bị ảo (A, B, C, D) |
+| **Chỉnh sửa** | `backend/Services/MqttBackgroundService.cs` | Bỏ qua OFFLINE tự động cho board ảo khi `DemoMode=true`, cô lập `PARTIAL` vào RAM |
+| **Chỉnh sửa** | `test/SmartParking.Tests/ParkingPhase2bTests.cs` | Thêm `Test35`, `Test36`, `Test37`, `Test38` (đạt 38/38 tests PASSED) |
+| **Chỉnh sửa** | `docs/bao-cao/03-thach-thuc-giai-phap.md` | Ghi nhận hạn chế đã biết khi 1 ô đo 40-80cm và hướng cải thiện |
 | **Chỉnh sửa** | `backend/Controllers/ThongKeController.cs` | Thêm API tỷ lệ lấp đầy, số đơn theo trạng thái, xuất CSV UTF-8 |
 | **Chỉnh sửa** | `backend/Controllers/LichSuController.cs` | Bổ sung lọc nhật ký hệ thống theo mức độ và thời gian |
 | **Chỉnh sửa** | `backend/Controllers/GateController.cs` | Thêm API lấy danh sách mã bị khóa `GET /api/gate/entry-code/locked` |
 | **Chỉnh sửa** | `backend/Services/GateService.cs` | Bổ sung `GetLockedCodesAsync()` truy vấn mã LOCKED |
-| **Chỉnh sửa** | `backend/Services/MqttBackgroundService.cs` | Exponential Backoff reconnect, phục hồi RAM OVERLAP, replay LED màu không retain |
 | **Chỉnh sửa** | `dashboard/admin.html` | Thêm 3 biểu đồ SVG tự vẽ, quản lý 6 board, lọc log, xuất CSV |
 | **Chỉnh sửa** | `dashboard/customer.html` | Bổ sung lịch sử đơn tiếng Việt, khung chính sách, toast cảnh báo $< 2$ phút |
 | **Chỉnh sửa** | `dashboard/staff.html` | Thêm Bảng việc cần xử lý gấp 4 mức ưu tiên (OVERSTAY, kẹt xe, locked) |

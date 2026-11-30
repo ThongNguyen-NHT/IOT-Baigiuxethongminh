@@ -233,3 +233,16 @@ erDiagram
 | **Nhận diện biển số (ALPR)** | Mô phỏng qua nút bấm & API `/api/gate/in/scan` (so khớp biển số quét mã với biển số đăng ký). | Thực tế sẽ kết nối Camera IP RTSP và module AI OCR (như OpenCV / Yolov8 / ANPR Cloud) để tự động nhận dạng chuỗi biển số. |
 | **Thanh toán ngân hàng** | Mô phỏng webhook ngân hàng qua API Demo `/simulate-success`. | Thực tế sẽ kết nối cổng thanh toán thật (VNPay / MoMo / PayOS / VietQR Open API) có chữ ký số HMAC-SHA256 chuẩn bảo mật ngân hàng. |
 | **MQTT Broker** | Sử dụng Broker công cộng `broker.hivemq.com:1883`. | Phục vụ demo không cần cài broker local; khi lên môi trường Production sẽ chạy cụm EMQX / Eclipse Mosquitto nội bộ có xác thực TLS/MQTTS và User/Password. |
+
+## Vị trí đặt cảm biến siêu âm
+
+Mỗi ô dùng một HC-SR04 treo trên giá phía trên, gần tâm ô và bắn thẳng xuống. Đây là cấu hình mặc định `SensorMode=Overhead`; `SensorHeightCm=250`, `MinObjectHeightCm=80`, `MinVehicleHeightCm=100`, `MaxVehicleHeightCm=230`, `MinValidDistanceCm=2`, `MaxValidDistanceCm=400`. Khi cảm biến thấy khoảng cách gần 250 cm (trong dung sai cấu hình), ô được xem là trống. Chiều cao vật ước tính là `SensorHeightCm - distanceCm`. Vật thấp hơn 100 cm chỉ phát cảnh báo `SLOT_OBJECT_DETECTED`, không chiếm ô; vật cao từ 100 cm trở lên chuyển ô sang `OCCUPIED`, vật cao trên 230 cm đồng thời phát cảnh báo bất thường.
+
+So sánh vị trí lắp:
+
+- **Đầu ô bắn ngang:** rẻ và lắp đơn giản, nhưng phụ thuộc góc và hình dáng đầu xe.
+- **Treo giữa ô bắn xuống (được chọn):** chỉ cần một cảm biến mỗi ô, đo ổn định theo khoảng trống; tương tự mô hình cảm biến trần kèm đèn báo từng ô thường dùng trong bãi xe thương mại. Cần hiệu chỉnh độ cao; người đứng dưới cảm biến có thể gây cảnh báo; không xác nhận được xe lấn ngang.
+- **Hai cảm biến đầu-đuôi:** giúp biết xe chiếm vùng nào theo chiều dọc nhưng tăng linh kiện, dây và hiệu chỉnh.
+- **Hai cảm biến hai bên:** hỗ trợ phát hiện lấn ngang tốt hơn nhưng tăng chi phí và công hiệu chuẩn.
+
+Chế độ `Overhead` không ghi `OVERLAP` chính thức. Hai ô kề cùng chuyển `OCCUPIED` trong cửa sổ `OverlapWindowSec` khi không có đơn khớp sẽ tạo cảnh báo `SUSPECTED_OVERLAP`, yêu cầu kiểm tra tại chỗ. Cảnh báo vật thấp (`SLOT_OBJECT_DETECTED`) hay chiều cao bất thường chỉ ghi nhật ký/cảnh báo; không thêm trạng thái mới ngoài 9 giá trị SQL cho phép. Để xác nhận lấn ngang cần cảm biến hai bên, camera AI hoặc cảm biến từ trường.

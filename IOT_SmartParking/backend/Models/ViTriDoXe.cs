@@ -27,7 +27,17 @@ public class ViTriDoXe
     public string TrangThai { get; set; } = "FREE";
     // FREE, HELD, BOOKED, BOOKED_FUTURE, GUIDING, OCCUPIED, OVERLAP, UNKNOWN, MAINTENANCE
 
+    public static readonly HashSet<string> ValidStatuses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "FREE", "HELD", "BOOKED", "BOOKED_FUTURE", "GUIDING", "OCCUPIED", "OVERLAP", "UNKNOWN", "MAINTENANCE"
+    };
+
+    public static bool IsValidStatus(string? status) =>
+        !string.IsNullOrWhiteSpace(status) && ValidStatuses.Contains(status.Trim());
+
     public decimal? KhoangCachCm { get; set; }
+
+    public decimal? BaselineCm { get; set; }
 
     public DateTime LanCapNhat { get; set; } = DateTime.UtcNow;
 

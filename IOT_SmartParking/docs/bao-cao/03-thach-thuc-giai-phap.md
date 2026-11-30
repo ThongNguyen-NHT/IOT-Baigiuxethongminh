@@ -114,8 +114,15 @@
   - Cảm biến siêu âm trên 2 ô kề nhau sẽ cùng đo được khoảng cách lơ lửng trong dải $40 \text{ cm} \le d \le 80 \text{ cm}$ (không đủ gần $< 100$ cm để tính đỗ hẳn, nhưng không đủ xa $> 120$ cm để tính trống).
   - Thuật toán nội suy tại Backend ghi nhận trạng thái cặp ô chuyển sang `OVERLAP`, phát lệnh MQTT đổi LED của cả 2 ô sang **màu VÀNG nhấp nháy** và đẩy cảnh báo tức thời lên `admin.html`/`staff.html`.
   - Trạng thái đo đạc được lưu đệm trong RAM và tự động tái tính toán sau khi Backend khởi động lại.
+- **Hạn chế đã biết và lý do kỹ thuật (Known Limitation)**:
+  - *Hành vi hiện tại*: Nếu một ô đo được cự ly $40 \text{ cm} \le d \le 80 \text{ cm}$ (vật cản ở mép) nhưng ô kề bên không bị lệch (đo $> 80 \text{ cm}$), hệ thống **giữ nguyên trạng thái `FREE`** (hoặc giữ nguyên trạng thái đơn chờ nếu có). Xe đỗ lệch hẳn vào ô nhưng chưa chạm vùng quét ô bên cạnh thì trên bản đồ ô vẫn hiển thị trống.
+  - *Lý do kỹ thuật*: Với phần cứng 1 cảm biến siêu âm đặt ở tâm ô, búp sóng phản xạ có thể bắt phải vật cản thoáng qua (người đi bộ ngang qua, xe đẩy hàng, cánh cửa xe mở tạm thời). Nếu kích hoạt `OCCUPIED` hay `OVERLAP` ngay khi chỉ có 1 ô lơ lửng sẽ gây báo động giả (False Positive) và khóa nhầm ô đỗ hợp lệ. Do đó, hệ thống bắt buộc kiểm tra chéo (Cross-Validation) đồng thời giữa 2 ô liền kề trong cửa sổ 30 giây mới xác nhận đỗ lấn vạch.
+  - *Hướng cải thiện tiếp theo*:
+    1. Bổ sung cảm biến laser/quang điện mép vạch phân chia giữa các ô để nhận diện chính xác vệt bánh đè vạch.
+    2. Đối chiếu trạng thái đơn đặt: Nếu ô đang gắn với đơn xe đã qua cổng (`ENTERED`) mà cự ly duy trì ổn định trong dải $40 - 80 \text{ cm}$ quá 15 giây, hệ thống tự động suy diễn xe đã vào đỗ (`OCCUPIED`).
+    3. Kết hợp camera AI góc nhìn trên cao nhận diện vạch sơn và biển số để khử hoàn toàn điểm mù của cảm biến siêu âm đơn điểm.
 - **Cách kiểm thử tự động**:
-  - Unit Test: `Test22_OverlapBangKhoangCach_PartitalVaAdjacent_PhatHienLanVach`, `Test30_Overlap_KhoiPhucTuDatabase_SauKhiKhoiDongLai`.
+  - Unit Test: `Test22_OverlapBangKhoangCach_PartitalVaAdjacent_PhatHienLanVach`, `Test30_Overlap_KhoiPhucTuDatabase_SauKhiKhoiDongLai`, `Test33_TichHopSqlServerThat_HandleSlotState_TatCaCuLyVaGiaTriLoi_KhongLoi547`.
   - Kịch bản Demo: Kịch bản 8 (`scenario 8`) trên `demo.html`.
 - **Trạng thái**: **Đã triển khai hoàn tất 100%**.
 
@@ -216,3 +223,20 @@
 | **Nhận diện xe** | So khớp biển số trên giao diện Web & Cảm biến chùm tia | Camera AI ANPR nhận diện biển số thời gian thực dưới 0.3s |
 | **Phát hiện lấn vạch** | Thuật toán đo cự ly $40-80$ cm trên 2 ô kề nhau | Kết hợp cảm biến từ trường gắn sàn (Geomagnetic sensor) |
 | **Phục hồi sự cố** | LWT + Snapshot + Exponential Backoff Reconnect | Cụm MQTT Broker High Availability (EMQX Cluster) |
+
+## Vị trí đặt cảm biến siêu âm
+
+Mỗi ô tiếp tục dùng một HC-SR04. Chế độ hiện hành treo cảm biến phía trên, gần giữa ô và hướng thẳng xuống sàn. Cấu hình tương ứng là `SensorMode=Overhead`, `SensorHeightCm=250`, `MinObjectHeightCm=80`, `MinVehicleHeightCm=100`, `MaxVehicleHeightCm=230`, khoảng trống chuẩn 250 cm. Chiều cao vật ước tính bằng `SensorHeightCm - distanceCm`; vật thấp hơn 100 cm chỉ cảnh báo `SLOT_OBJECT_DETECTED` và không chiếm ô. Vật cao từ 100 cm trở lên chuyển ô sang `OCCUPIED`; vật cao hơn 230 cm vẫn báo bất thường để nhân viên kiểm tra.
+
+Các lựa chọn bố trí:
+
+| Cách đặt | Điểm mạnh | Hạn chế |
+|---|---|---|
+| Đầu ô bắn ngang | Lắp đặt đơn giản, ngưỡng đo dễ hiểu | Góc xe và vị trí cản đầu xe làm số đo dao động; khó xác nhận xe đã nằm gọn trong ô |
+| Treo giữa ô bắn xuống | Ít tốn linh kiện, đo khoảng trống và chiều cao vật ổn định; gần với cách dùng cảm biến trần kèm đèn báo từng ô trong bãi xe thương mại | Không xác định chắc chắn xe lấn ngang; người đứng dưới cảm biến có thể tạo cảnh báo; cần chọn chiều cao treo và vùng đo phù hợp |
+| Hai cảm biến đầu-đuôi | Có thêm thông tin về chiều dài và vị trí xe trong ô | Tăng chi phí, dây và công lắp đặt; vẫn không trực tiếp xác nhận lấn ngang |
+| Hai cảm biến hai bên | Có thể so sánh vùng chiếm chỗ hai bên để nghi ngờ lấn ngang tốt hơn | Tăng chi phí và cần hiệu chỉnh vùng đo; vẫn cần kiểm chứng thực địa |
+
+Ở chế độ `Overhead`, hệ thống **không đặt trạng thái `OVERLAP` chính thức** từ cảm biến trên cao. Hai ô kề cùng chuyển sang `OCCUPIED` trong cửa sổ `OverlapWindowSec` mà không có đơn khớp chỉ tạo cảnh báo `SUSPECTED_OVERLAP` để nhân viên kiểm tra. Vật thấp tạo cảnh báo `SLOT_OBJECT_DETECTED`; vật có chiều cao bất thường hoặc số đo bất thường chỉ tạo cảnh báo và nhật ký. Các cảnh báo này không thêm giá trị vào cột trạng thái ô.
+
+Muốn xác nhận lấn ngang cần cảm biến ngang bổ sung hai bên, camera AI hoặc cảm biến từ trường. Wokwi chỉ kiểm tra được quy tắc cự ly và luồng cảnh báo, không mô phỏng độ chính xác vật lý của lắp đặt ngoài bãi.
